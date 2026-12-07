@@ -817,6 +817,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
                         .read(sensorConnectionProvider.notifier)
                         .reconnectKind(SensorKind.power),
                     'power'),
+                // The active bike's chains: swap, log a waxing.
+                HomeTile.chain => () {
+                    final bike = ref.read(bikeProfilesProvider).activeId;
+                    if (bike != null) context.push('/bike-profiles/$bike/chains');
+                  },
                 _ => null,
               },
               belowTop: [

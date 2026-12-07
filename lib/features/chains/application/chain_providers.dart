@@ -186,6 +186,49 @@ final chainStatsProvider = Provider<Map<String, ChainStats>>((ref) {
       resolveBike: (id) => ProfilesDoc.resolve(aliases, id));
 });
 
+/// What the home screen's CHAIN tile shows: the chain on the active bike,
+/// how far it has gone since its last waxing and in total, and whether its
+/// check is due.
+class ChainTileValue {
+  const ChainTileValue({
+    required this.chain,
+    required this.sinceWaxMeters,
+    required this.totalMeters,
+    required this.checkDue,
+  });
+
+  final Chain chain;
+  final double sinceWaxMeters;
+  final double totalMeters;
+  final bool checkDue;
+}
+
+/// [ChainTileValue] for the active bike, or null without a chain on it. The
+/// ride being recorded counts as it goes (its distance so far is added; the
+/// rides list only has it once it's finished, see [chainRidesOf]).
+final activeChainTileProvider = Provider<ChainTileValue?>((ref) {
+  final bikes = ref.watch(bikeProfilesProvider);
+  final bikeId = bikes.activeId;
+  if (bikeId == null) return null;
+  String? resolve(String? id) => ProfilesDoc.resolve(bikes.aliases, id);
+  final chain =
+      chainOnBike(ref.watch(chainLogProvider), bikeId, resolveBike: resolve);
+  if (chain == null) return null;
+  final stats = ref.watch(chainStatsProvider)[chain.id];
+  if (stats == null) return null;
+  final live = ref.watch(recordingProvider)
+      ? ref.watch(rideMetricsProvider.select((m) => m.distanceMeters))
+      : 0.0;
+  final since = stats.sinceWaxMeters + live;
+  final remind = chain.remindAfterMeters;
+  return ChainTileValue(
+    chain: chain,
+    sinceWaxMeters: since,
+    totalMeters: stats.totalMeters + live,
+    checkDue: remind != null && since >= remind,
+  );
+});
+
 /// Every waxing of every chain with the distance ridden on it — the base of
 /// the stats per chain, per bike and per wax.
 final waxStintsProvider = Provider<List<WaxStint>>((ref) {

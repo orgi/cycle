@@ -1,3 +1,6 @@
+import 'package:cycle/features/chains/application/chain_providers.dart';
+import 'package:cycle/core/services/settings/app_settings.dart';
+import 'package:cycle/core/models/chain_log.dart';
 import 'package:cycle/core/metrics/elevation.dart';
 import 'package:cycle/core/models/bike_profile.dart';
 import 'package:cycle/core/models/bike_settings.dart';
@@ -180,6 +183,72 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(tester.getSize(find.byKey(const Key('homeTile_bottom_1_0'))).width,
         closeTo((304 - 12) / 3, 0.5));
+  });
+
+  group('CHAIN tile', () {
+    const chainA = Chain(
+        id: 'c', bikeId: 'road', name: 'Chain A', remindAfterMeters: 300000);
+    final chainLayout = HomeLayout.standard
+        .replace(const TilePos(bottom, 1, 2), HomeTile.chain);
+    MapStat chainTile(WidgetTester tester) =>
+        tester.widget<MapStat>(find.byKey(const Key('chainTile')));
+
+    testWidgets('since waxing big, Σ in total small; tapping opens the chains',
+        (tester) async {
+      final tapped = <HomeTile>[];
+      await pump(tester,
+          layout: chainLayout,
+          overrides: [
+            activeChainTileProvider.overrideWithValue(const ChainTileValue(
+                chain: chainA,
+                sinceWaxMeters: 212400,
+                totalMeters: 1834000,
+                checkDue: false)),
+          ],
+          onTileTap: (t) => () => tapped.add(t));
+      expect(find.text('CHAIN'), findsOneWidget);
+      expect(find.text('212'), findsOneWidget);
+      expect(find.text('Σ 1834'), findsOneWidget);
+      expect(chainTile(tester).valueColor, isNull);
+      expect(find.byIcon(Icons.water_drop_outlined), findsOneWidget);
+      await tester.tap(find.byKey(const Key('chainTile')));
+      await tester.pumpAndSettle();
+      expect(tapped, [HomeTile.chain]);
+    });
+
+    testWidgets('red once the check is due; miles with imperial units',
+        (tester) async {
+      await pump(tester,
+          layout: chainLayout,
+          overrides: [
+            activeChainTileProvider.overrideWithValue(const ChainTileValue(
+                chain: chainA,
+                sinceWaxMeters: 321869, // 200 mi
+                totalMeters: 1609344, // 1000 mi
+                checkDue: true)),
+          ]);
+      await container
+          .read(settingsProvider.notifier)
+          .update(const AppSettings(units: UnitSystem.imperial));
+      await tester.pumpAndSettle();
+      expect(find.text('200'), findsOneWidget);
+      expect(find.text('mi'), findsWidgets);
+      expect(find.text('Σ 1000'), findsOneWidget);
+      expect(chainTile(tester).valueColor, const Color(0xFFFF6B6B));
+    });
+
+    testWidgets('no chain on the bike: a dash (still tappable, to add one)',
+        (tester) async {
+      final tapped = <HomeTile>[];
+      await pump(tester,
+          layout: chainLayout,
+          overrides: [activeChainTileProvider.overrideWithValue(null)],
+          onTileTap: (t) => () => tapped.add(t));
+      expect(find.text('—'), findsOneWidget);
+      expect(find.byKey(const Key('mapStatDetail')), findsNothing);
+      await tester.tap(find.byKey(const Key('chainTile')));
+      expect(tapped, [HomeTile.chain]);
+    });
   });
 
   testWidgets('ELEV and CLIMB show the height and the ride\'s climb',

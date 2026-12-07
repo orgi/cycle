@@ -11,6 +11,7 @@ import '../../../core/sensors/sensor_service.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/widgets/every_second.dart';
 import '../../battery_test/application/battery_test_providers.dart';
+import '../../chains/application/chain_providers.dart';
 import '../../dashboard/application/ride_providers.dart';
 import '../../routing/application/follow_route_providers.dart';
 import '../../routing/domain/follow_route.dart';
@@ -490,6 +491,7 @@ IconData _icon(HomeTile t) => switch (t) {
       HomeTile.heartRate => Icons.favorite_border,
       HomeTile.cadence => Icons.autorenew,
       HomeTile.power => Icons.bolt,
+      HomeTile.chain => Icons.link,
       HomeTile.rideProfile => Icons.area_chart_outlined,
       HomeTile.routeProfile => Icons.landscape_outlined,
     };
@@ -514,12 +516,14 @@ class HomeTileView extends ConsumerWidget {
     MapStat stat(String value, String unit,
             {Key? key,
             String? label,
+            String? detail,
             bool emphasized = false,
             Color? valueColor,
             Widget? trailing}) =>
         MapStat(
           key: key,
           label: label ?? tile.label,
+          detail: detail,
           value: value,
           unit: unit,
           emphasized: emphasized,
@@ -592,6 +596,23 @@ class HomeTileView extends ConsumerWidget {
       case HomeTile.power:
         final v = sensorValue((s) => s.power);
         return stat(v?.toString() ?? '—', 'W');
+      case HomeTile.chain:
+        // Since waxing (big, with a drop), Σ in total (small, on the label
+        // line); red once the chain's check is due.
+        final v = ref.watch(activeChainTileProvider);
+        String whole(double m) =>
+            distanceInUnits(m / 1000, units).round().toString();
+        return stat(
+          v == null ? '—' : whole(v.sinceWaxMeters),
+          v == null ? '' : units.distanceLabel,
+          key: const Key('chainTile'),
+          detail: v == null ? null : 'Σ ${whole(v.totalMeters)}',
+          valueColor: v != null && v.checkDue ? _dueColor : null,
+          trailing: v == null
+              ? null
+              : const Icon(Icons.water_drop_outlined,
+                  size: 14, color: Colors.white38),
+        );
       case HomeTile.rideProfile:
         final (profile, climb) = ref.watch(rideMetricsProvider
             .select((m) => (m.elevationProfile, m.climbMeters)));
@@ -644,6 +665,9 @@ class HomeTileView extends ConsumerWidget {
 /// Auto-paused: the PAUSED time.
 const _pausedColor = Color(0xFFFFC107);
 
+/// The CHAIN tile's value once the chain's check is due.
+const _dueColor = Color(0xFFFF6B6B);
+
 /// The TIME box's icon: what a tap does, like a button's — a green triangle
 /// (start) while stopped, a red square (stop) during a ride. Auto-paused too:
 /// a tap stops the ride (it resumes by itself on moving), and the amber PAUSED
@@ -684,6 +708,7 @@ class MapStat extends StatelessWidget {
     required this.label,
     required this.value,
     required this.unit,
+    this.detail,
     this.emphasized = false,
     this.valueColor,
     this.trailing,
@@ -694,6 +719,9 @@ class MapStat extends StatelessWidget {
   final String label;
   final String value;
   final String unit;
+
+  /// A second, small value at the right of the label line (CHAIN's total).
+  final String? detail;
   final bool emphasized;
 
   /// Shown after the value (TIME's start/stop icon).
@@ -723,13 +751,34 @@ class MapStat extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            maxLines: 1,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: Colors.white60,
-              letterSpacing: 1.1,
-            ),
+          Row(
+            mainAxisSize: detail == null ? MainAxisSize.min : MainAxisSize.max,
+            children: [
+              Text(
+                label,
+                maxLines: 1,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: Colors.white60,
+                  letterSpacing: 1.1,
+                ),
+              ),
+              if (detail != null) ...[
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    detail!,
+                    key: const Key('mapStatDetail'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: Colors.white60,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
           FittedBox(
             fit: BoxFit.scaleDown,
