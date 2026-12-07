@@ -238,23 +238,36 @@ void main() {
         '2 waxings · avg 60 km per waxing');
   });
 
-  chainTest('swapping chains; deleting the swap undoes it, UNDO restores',
-      (tester) async {
+  chainTest('swapping chains is one tap, with an undo; deleting the swap '
+      'entry undoes it too, UNDO restores', (tester) async {
     await tester.runAsync(() => ride(60, 5));
     await pump(tester);
 
+    // One tap, no dialog: on the bike now.
     await tester.tap(find.byKey(const Key('chainMount_chain-2')));
     await tester.pumpAndSettle();
-    expect(find.text('Put Chain B on Road'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('whenSave')));
+    expect(find.byKey(const Key('whenSave')), findsNothing);
+    expect(find.text('Chain B is on Road now'), findsOneWidget);
+    expect(find.byKey(const Key('chainOnBike_chain-2')), findsOneWidget);
+    // Its undo puts A back …
+    await tester.tap(find.byKey(const Key('chainMountUndo')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chainOnBike_chain-1')), findsOneWidget);
+    // … and the note goes away by itself (it has an action, so it would
+    // stay without persist: false).
+    await tester.tap(find.byKey(const Key('chainMount_chain-2')));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chainMountedSnack')), findsNothing);
     expect(find.byKey(const Key('chainOnBike_chain-2')), findsOneWidget);
     expect(find.byKey(const Key('chainOnBike_chain-1')), findsNothing);
     expect(find.byKey(const Key('chainMount_chain-1')), findsOneWidget);
     // The ride before the swap stays with A.
     expect(text(tester, 'chainTotal_chain-1'), '60 km ridden');
 
-    final swap = store.log.events.values.singleWhere((e) => e.chainId == 'chain-2');
+    final swap = store.log.events.values
+        .singleWhere((e) => e.chainId == 'chain-2' && !e.removed);
     await tester.tap(find.byKey(Key('chainEventDelete_${swap.id}')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('chainOnBike_chain-1')), findsOneWidget);

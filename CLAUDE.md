@@ -536,6 +536,11 @@ This machine has no local Flutter/Android SDK; the toolchain runs in a container
   `adb install -r`) and never tell the user to delete the app. Test iPhone: **iPhone 12 mini**.
   The `test` job (analyze + tests) gates the `ios`/`android` jobs, so a lint failure silently
   means no iOS build; `third_party/**` is excluded from analysis for that reason.
+  **CI's Flutter is pinned** (`flutter-version` in all three jobs, 3.47.9 since 0.17.1): with
+  plain `channel: stable` it silently moved to 3.50, whose analyzer flags every
+  `package:flutter/material.dart` import (now `material_ui`) — 64 notices, a failed `test` job,
+  no iOS build for 0.17.0. Raise it deliberately, with the local toolchain, after analyze +
+  tests + an iOS install pass on the new version.
   CI runs on **every push to any branch** (no `pull_request` trigger — it doubled every run
   for a branch with an open PR; the PR shows the push run's checks), skipped only for pushes
   that touch nothing but `docs/**`/`*.md`. Artifacts keep 30 days.
@@ -1312,12 +1317,24 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     purpose and is dropped when the next ride starts (`dismissReminder`, from the map
     screen's `recordingProvider` listener) so it never covers the stats while riding. The
     "NEW RIDE" notice persists too, since it has an action.
+  * **CHAIN home tile** (0.17.0, `HomeTile.chain`): since waxing big (with a drop), "Σ"
+    total small on the label line (`MapStat.detail`), red once due; a tap opens
+    `/bike-profiles/<active>/chains` (`map_screen` `onTileTap`). Its value is
+    `activeChainTileProvider`: the active bike's chain stats **plus the ride being recorded**
+    (`rideMetricsProvider.distanceMeters` while `recordingProvider`) — the rides list only
+    has a ride once it's finished (`chainRidesOf`), so without that the tile would stand still
+    all ride. A battery test's simulated distance doesn't count (not recording).
+  * **Swapping is one tap** (0.17.0): "Put on bike" logs `mounted` at now with an Undo
+    snackbar (no date dialog; an earlier swap is corrected from its log entry). Undo
+    snackbars here set `persist: false` — with an action, Flutter 3.44 keeps a snackbar until
+    dismissed.
   * Tests: unit (`chain_log_test`, `chain_distance_test`, `chain_wax_stats_test`,
-    `chain_log_controller_test` incl. the reminder after a stop, a multi-phone case in
-    `sync_service_test` — mutation-checked), widget (`chains_screen_test`,
-    `chain_stats_screen_test`, `ride_notice_presenter_test`), GUI
-    `integration_test/chains_test.dart` (add a chain in Settings, wax it, ride, the reminder
-    on stop opens the chains and the stats).
+    `chain_log_controller_test` incl. the reminder after a stop, `chain_tile_test`, a
+    multi-phone case in `sync_service_test` — mutation-checked), widget
+    (`chains_screen_test`, `chain_stats_screen_test`, `ride_notice_presenter_test`, the
+    CHAIN group in `home_overlay_test`), GUI `integration_test/chains_test.dart` (add a chain
+    in Settings, wax it, ride with the CHAIN tile counting along and turning red, the
+    reminder on stop opens the chains and the stats, the tile opens the chains).
 
 ## Known gotchas
 

@@ -1,6 +1,9 @@
 import 'package:cycle/app.dart';
 import 'package:cycle/core/db/database.dart';
 import 'package:cycle/core/models/bike_profile.dart';
+import 'package:cycle/features/map/presentation/home_overlay.dart';
+import 'package:cycle/core/models/home_layout.dart';
+import 'package:cycle/core/models/bike_settings.dart';
 import 'package:cycle/core/models/geo_sample.dart';
 import 'package:cycle/core/services/bike_profiles/bike_profiles_state.dart';
 import 'package:cycle/core/services/bike_profiles/chain_log_store.dart';
@@ -60,8 +63,15 @@ void main() {
           .overrideWithValue(const NoopRecordingForegroundService()),
       settingsStoreProvider.overrideWithValue(FakeSettingsStore()),
       bikeProfilesStoreProvider.overrideWithValue(FakeBikeProfilesStore(
-          const BikeProfilesState(profiles: [
-        BikeProfile(id: 'road', name: 'Road', colorArgb: 0xFFFFA726),
+          BikeProfilesState(profiles: [
+        BikeProfile(
+            id: 'road',
+            name: 'Road',
+            colorArgb: 0xFFFFA726,
+            // The CHAIN tile instead of MAX.
+            settings: BikeSettings(
+                homeLayout: HomeLayout.standard.replace(
+                    const TilePos(HomeArea.bottom, 1, 2), HomeTile.chain))),
       ], activeId: 'road'))),
       chainLogStoreProvider.overrideWithValue(chains),
     ]);
@@ -71,6 +81,10 @@ void main() {
       child: const CycleApp(),
     ));
     await tester.pumpAndSettle();
+    final chainTile = find.byKey(const Key('chainTile'));
+    MapStat chainStat() => tester.widget<MapStat>(chainTile);
+    // No chain yet: a dash.
+    expect(chainStat().value, '—');
 
     // Settings → Chains for Road.
     await tester.tap(find.byKey(const Key('openSettingsButton')));
@@ -106,6 +120,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pageBack();
     await tester.pumpAndSettle();
+    // The CHAIN tile: just waxed, nothing ridden yet.
+    expect(chainStat().value, '0');
+    expect(chainStat().detail, 'Σ 0');
+    expect(chainStat().valueColor, isNull);
     await tester.tap(find.byKey(const Key('rideTimeTile')));
     await tester.pumpAndSettle();
     expect(container.read(recordingProvider), isTrue);
@@ -121,6 +139,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
     await tester.pumpAndSettle();
+    // It counts along with the ride, and is due (red) past the reminder.
+    expect(chainStat().value, '1');
+    expect(chainStat().valueColor, isNotNull);
     await tester.tap(find.byKey(const Key('rideTimeTile')));
     await tester.pumpAndSettle();
     expect(container.read(recordingProvider), isFalse);
@@ -140,6 +161,16 @@ void main() {
     expect(find.text('Chains · Road'), findsOneWidget);
     expect(find.text('1 km ridden'), findsOneWidget);
     expect(find.text('Check due — reminder after 1 km'), findsOneWidget);
+
+    // Back home, the tile kept the ride (now from the rides list) and opens
+    // the chains with a tap.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(chainStat().value, '1');
+    expect(chainStat().detail, 'Σ 1');
+    await tester.tap(chainTile);
+    await tester.pumpAndSettle();
+    expect(find.text('Chains · Road'), findsOneWidget);
 
     // And the stats know the wax and the chain type.
     await tester.tap(find.byKey(const Key('chainStatsButton')));

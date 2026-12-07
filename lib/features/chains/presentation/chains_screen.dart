@@ -94,8 +94,7 @@ class ChainsScreen extends ConsumerWidget {
               units: units,
               onWaxed: () => _logEvent(context, ref, c, ChainEventKind.waxed,
                   'Waxed ${c.name}'),
-              onMount: () => _logEvent(context, ref, c,
-                  ChainEventKind.mounted, 'Put ${c.name} on ${bike.name}'),
+              onMount: () => _mountNow(context, ref, c, bike.name),
               onEdit: () => _edit(context, ref, c, units),
               onDelete: () => _delete(context, ref, c),
             ),
@@ -252,6 +251,28 @@ class ChainsScreen extends ConsumerWidget {
         .logEvent(c.id, kind, result.at, wax: result.wax);
   }
 
+  /// Swaps [c] onto the bike in one tap: logged as now, with an Undo. A
+  /// swap made earlier is corrected from its log entry.
+  Future<void> _mountNow(
+      BuildContext context, WidgetRef ref, Chain c, String bikeName) async {
+    final notifier = ref.read(chainLogProvider.notifier);
+    final e =
+        await notifier.logEvent(c.id, ChainEventKind.mounted, DateTime.now());
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        key: const Key('chainMountedSnack'),
+        content: Text('${c.name} is on $bikeName now'),
+        persist: false,
+        action: SnackBarAction(
+          key: const Key('chainMountUndo'),
+          label: 'UNDO',
+          onPressed: () => notifier.removeEvent(e.id),
+        ),
+      ));
+  }
+
   Future<void> _editEvent(
       BuildContext context, WidgetRef ref, ChainEvent e, String name) async {
     final waxed = e.kind == ChainEventKind.waxed;
@@ -281,6 +302,8 @@ class ChainsScreen extends ConsumerWidget {
       ..showSnackBar(SnackBar(
         key: const Key('chainEventDeletedSnack'),
         content: const Text('Entry deleted'),
+        // An undo offer goes away by itself (with an action it would stay).
+        persist: false,
         action: SnackBarAction(
           key: const Key('chainEventUndo'),
           label: 'UNDO',
