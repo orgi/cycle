@@ -8,6 +8,13 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-07
+
+### Changed
+- Internal: CI builds with a fixed Flutter version (3.47.9) instead of the newest stable
+  one. Flutter 3.50 had moved under CI and its analyzer failed the build, so 0.17.0 got no
+  iPhone build. The app is the same as 0.17.0.
+
 ## [0.17.0] - 2026-12-07
 
 ### Added
@@ -838,7 +845,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.17.1...HEAD
+[0.17.1]: https://github.com/orgi/cycle/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/orgi/cycle/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/orgi/cycle/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/orgi/cycle/compare/v0.15.0...v0.15.1

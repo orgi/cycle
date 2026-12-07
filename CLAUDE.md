@@ -536,6 +536,11 @@ This machine has no local Flutter/Android SDK; the toolchain runs in a container
   `adb install -r`) and never tell the user to delete the app. Test iPhone: **iPhone 12 mini**.
   The `test` job (analyze + tests) gates the `ios`/`android` jobs, so a lint failure silently
   means no iOS build; `third_party/**` is excluded from analysis for that reason.
+  **CI's Flutter is pinned** (`flutter-version` in all three jobs, 3.47.9 since 0.17.1): with
+  plain `channel: stable` it silently moved to 3.50, whose analyzer flags every
+  `package:flutter/material.dart` import (now `material_ui`) — 64 notices, a failed `test` job,
+  no iOS build for 0.17.0. Raise it deliberately, with the local toolchain, after analyze +
+  tests + an iOS install pass on the new version.
   CI runs on **every push to any branch** (no `pull_request` trigger — it doubled every run
   for a branch with an open PR; the PR shows the push run's checks), skipped only for pushes
   that touch nothing but `docs/**`/`*.md`. Artifacts keep 30 days.
