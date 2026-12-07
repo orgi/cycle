@@ -8,6 +8,17 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-08
+
+### Changed
+- Internal: built with Flutter 3.50.2 (from 3.44 locally, 3.47.9 in CI). Material widgets
+  now come from the standalone `material_ui` package (the framework's own Material library is
+  deprecated in 3.50), with go_router 18 and flutter_riverpod 3.5, which use it too; the
+  bundled map library is patched to it as well. Android builds with the Android Gradle
+  Plugin 9.3.1, Gradle 9.5.0 and Kotlin 2.4.20 (3.50's new minimums). Nothing is meant to
+  look or work differently; screen transitions and the iOS swipe-back depend on this
+  matching, so they're worth a look.
+
 ## [0.17.1] - 2026-12-07
 
 ### Changed
@@ -845,7 +856,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.17.1...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.17.2...HEAD
+[0.17.2]: https://github.com/orgi/cycle/compare/v0.17.1...v0.17.2
 [0.17.1]: https://github.com/orgi/cycle/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/orgi/cycle/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/orgi/cycle/compare/v0.15.1...v0.16.0

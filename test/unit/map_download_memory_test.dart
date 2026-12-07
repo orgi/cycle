@@ -14,8 +14,8 @@ import 'package:http/testing.dart';
 /// `writeContent`) buffered the entire decompressed output in RAM, which OOM'd
 /// the phone on big maps (Alps ≈ 3.7 GB extracted). This test builds a zip whose
 /// entry inflates to ~320 MB — without that payload ever entering Dart memory —
-/// extracts it, and asserts peak RSS stayed far below the payload size. A revert
-/// to the buffering approach would spike RSS by ~320 MB and fail here.
+/// extracts it, and asserts peak RSS grew by far less than the payload size. A
+/// revert to the buffering approach would grow it by ~320 MB and fail here.
 void main() {
   test('extracts a large map with bounded memory (streaming, no OOM)',
       () async {
@@ -58,17 +58,23 @@ void main() {
       sizeBytes: 1,
     );
 
+    // What the process already uses (the Flutter test engine itself — that
+    // grows with Flutter releases: 3.50's pushed an absolute 300 MB limit
+    // over), so the check is on what the extraction adds.
+    final rssBeforeMb = ProcessInfo.maxRss / (1024 * 1024);
     await service.download(region);
 
     // The map was extracted in full…
     final mapFile = await storage.fileForRegion(region);
     expect(await mapFile.length(), inflated);
 
-    // …but peak memory stayed far below the 320 MB payload (streaming). With the
-    // old buffer-everything approach peak RSS would exceed the payload size.
-    final peakRssMb = ProcessInfo.maxRss / (1024 * 1024);
-    expect(peakRssMb, lessThan(300),
-        reason: 'peak RSS was ${peakRssMb.toStringAsFixed(0)} MB for a 320 MB '
-            'extraction — extraction is not streaming');
+    // …but the peak grew by far less than the 320 MB payload (streaming). The
+    // old buffer-everything approach adds at least the payload. What it does
+    // add comes from single chunks: zeros inflate ~1000:1, so one small input
+    // chunk is tens of MB of output (~170 MB in all on Flutter 3.50).
+    final grewMb = ProcessInfo.maxRss / (1024 * 1024) - rssBeforeMb;
+    expect(grewMb, lessThan(240),
+        reason: 'peak RSS grew by ${grewMb.toStringAsFixed(0)} MB during a '
+            '320 MB extraction — extraction is not streaming');
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

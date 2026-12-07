@@ -4,7 +4,7 @@ import 'package:cycle/core/sensors/sensor_service.dart';
 import 'package:cycle/features/sensors/application/sensor_providers.dart';
 import 'package:cycle/features/sensors/presentation/sensors_screen.dart';
 import 'package:cycle/features/settings/application/bike_profile_providers.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

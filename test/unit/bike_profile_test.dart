@@ -1,7 +1,7 @@
 import 'package:cycle/core/models/bike_profile.dart';
 import 'package:cycle/core/services/bike_profiles/bike_profiles_state.dart';
 import 'package:cycle/features/settings/presentation/widgets/bike_color_dot.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

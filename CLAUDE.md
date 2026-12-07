@@ -56,6 +56,17 @@ When installing the app using adb, NEVER uninstall the existing app to avoid dat
 ## Tech stack & architecture
 
 * **Framework:** Flutter (Dart), single codebase for Android + iOS.
+* **Material comes from `package:material_ui`** (since 0.17.2, Flutter 3.50): import
+  `package:material_ui/material_ui.dart`, **never `package:flutter/material.dart`** (deprecated
+  in 3.50; `package:flutter/cupertino.dart` too — use `widgets.dart` when only widgets are
+  needed). Material types from the two libraries are *different types*, so widgets that need a
+  Material ancestor/theme must come from the same library as the app's `MaterialApp`: go_router
+  ≥ 18 (it picks `MaterialPage` transitions by finding *our* `MaterialApp`; 17 found none and
+  would have dropped the transitions and iOS swipe-back) and flutter_riverpod ≥ 3.5 use
+  `material_ui`; the vendored mapsforge_flutter is patched to it (PATCH.md patch 6, its zoom
+  buttons); fl_chart still uses the old library but only reads `Theme.of` (falls back to
+  defaults — fine with our charts' touch/titles off). A new dependency that renders Material
+  widgets must support `material_ui`.
 * **State management:** Riverpod 3 (`flutter_riverpod`) — use the modern `Notifier`
   API, not the deprecated `StateNotifier`.
 * **Routing:** `go_router`.
@@ -518,8 +529,19 @@ Services (location, screen-wake, …) sit behind interfaces so tests inject fake
 
 This machine has no local Flutter/Android SDK; the toolchain runs in a container.
 
-* **Devcontainer:** `.devcontainer/` (image `cirruslabs/flutter` + Android emulator +
-  API-34 system image + a `cycle_test` AVD, with `/dev/kvm` passthrough).
+* **Toolchain image, pinned:** `cycle-flutter:<version>` (Flutter **3.50.2**), built from
+  `.devcontainer/flutter.Dockerfile` — cirruslabs' `flutter:3.44.0` image (Android SDK +
+  JDK) with its Flutter clone switched to the official release tag. cirruslabs **stopped
+  publishing Flutter images after 3.44.0** (their `stable` is stuck there), hence the own
+  layer. `tool/fl` builds it on first use. The build argument is `CYCLE_FLUTTER_VERSION`, not
+  `FLUTTER_VERSION`: the base image sets `ENV FLUTTER_VERSION=3.44.0`, and an inherited ENV
+  wins over an ARG of the same name — the first build silently "switched" to 3.44.0.
+  **Raising Flutter = three places together:** `FLUTTER_VERSION` in `tool/fl`, the
+  `FROM`/default in `.devcontainer/*Dockerfile`, and `flutter-version` in CI — then
+  `docker build -t cycle-flutter-dev .devcontainer` for the emulator image.
+* **Devcontainer / emulator image:** `.devcontainer/Dockerfile` → `cycle-flutter-dev` (the
+  toolchain image + Android emulator + API-34 system image + a `cycle_test` AVD, with
+  `/dev/kvm` passthrough).
 * **Run any command via the wrapper** `tool/fl`, e.g.:
   * `tool/fl flutter pub get`
   * `tool/fl flutter analyze`
@@ -536,11 +558,11 @@ This machine has no local Flutter/Android SDK; the toolchain runs in a container
   `adb install -r`) and never tell the user to delete the app. Test iPhone: **iPhone 12 mini**.
   The `test` job (analyze + tests) gates the `ios`/`android` jobs, so a lint failure silently
   means no iOS build; `third_party/**` is excluded from analysis for that reason.
-  **CI's Flutter is pinned** (`flutter-version` in all three jobs, 3.47.9 since 0.17.1): with
-  plain `channel: stable` it silently moved to 3.50, whose analyzer flags every
-  `package:flutter/material.dart` import (now `material_ui`) — 64 notices, a failed `test` job,
-  no iOS build for 0.17.0. Raise it deliberately, with the local toolchain, after analyze +
-  tests + an iOS install pass on the new version.
+  **CI's Flutter is pinned** (`flutter-version` in all three jobs, **3.50.2** since 0.17.2;
+  3.47.9 in 0.17.1): with plain `channel: stable` it silently moved to 3.50 under an
+  unmigrated app — 64 analyzer notices, a failed `test` job, no iOS build for 0.17.0. Raise
+  it deliberately, with the local toolchain (see above), after analyze + tests + an iOS
+  install pass on the new version.
   CI runs on **every push to any branch** (no `pull_request` trigger — it doubled every run
   for a branch with an open PR; the PR shows the push run's checks), skipped only for pushes
   that touch nothing but `docs/**`/`*.md`. Artifacts keep 30 days.
@@ -1392,6 +1414,10 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
   callback/TaskHandler; starting it without one avoids the second-engine registration that
   caused the hang) and `dashboard` (first-frame hang, splash forever) — the latter was for
   the customisable dashboard, now **deferred**; build any editor from first-party widgets.
+* **Toolchain upgrades move absolute memory numbers.** `map_download_memory_test` compared the
+  test process's peak RSS with a fixed 300 MB; Flutter 3.50's bigger test engine pushed it to
+  302 MB with nothing wrong. It now checks the growth during the extraction (< 240 MB for a
+  320 MB payload — buffering adds ≥ 320 MB). Measure what the code adds, not the process.
 * `MetricTile` reserves the widest value (`referenceValue`) so the speed/avg/etc. value does
   not resize when it gains a digit.
 * **`file_picker` does not build here.** The project uses **AGP 9 + standalone Kotlin**

@@ -7,7 +7,7 @@ import 'package:cycle/features/battery_test/presentation/battery_test_screen.dar
 import 'package:cycle/features/dashboard/application/ride_providers.dart';
 import 'package:cycle/features/map/application/map_providers.dart';
 import 'package:cycle/features/map/application/map_render_service.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

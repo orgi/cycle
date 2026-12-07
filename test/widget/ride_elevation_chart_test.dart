@@ -1,7 +1,7 @@
 import 'package:cycle/core/metrics/ride_profile.dart';
 import 'package:cycle/features/tracks/presentation/widgets/ride_elevation_chart.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
