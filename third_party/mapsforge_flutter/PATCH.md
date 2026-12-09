@@ -78,6 +78,18 @@ shrunk in a corner, with the location dot drifting off-screen, until restart.
 All three paths now restore scale 1 (`_restoreScale`). Tested in
 `test/unit/pinch_scale_reset_test.dart`.
 
+## Patch 6 — `material_ui` imports (Flutter 3.50)
+
+Flutter 3.50 deprecates `package:flutter/material.dart` and `package:flutter/cupertino.dart`;
+Radl moved to the standalone `package:material_ui` (Radl 0.17.2). Material types from the two
+libraries are different types, so this package's own Material widgets (the zoom buttons of
+`ZoomOverlay`, the context menu, the indoor-level bar) must come from the same library as the
+app's `MaterialApp`/`Material`, or they look for an ancestor/theme of the wrong type. So every
+`package:flutter/material.dart` import here is now `package:material_ui/material_ui.dart`
+(`material_ui` added to `pubspec.yaml`), and every `package:flutter/cupertino.dart` import is
+`package:flutter/widgets.dart` — those files used no Cupertino class, only the widgets that
+library re-exports. Drop this patch with the others once upstream has migrated.
+
 ## Removing this
 
 Delete the `dependency_overrides: mapsforge_flutter` block in the root `pubspec.yaml`

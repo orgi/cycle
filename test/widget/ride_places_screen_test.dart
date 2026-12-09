@@ -5,7 +5,7 @@ import 'package:cycle/features/dashboard/application/ride_providers.dart';
 import 'package:cycle/features/places/application/ride_places_providers.dart';
 import 'package:cycle/features/places/presentation/ride_places_screen.dart';
 import 'package:cycle/features/settings/application/settings_providers.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

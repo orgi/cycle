@@ -27,11 +27,11 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          # Pinned: "latest stable" changes under us (3.50 deprecated
-          # package:flutter/material.dart, and its 64 analyzer notices failed
-          # the build). Raise it on purpose, together with the local
-          # toolchain, after checking analyze + tests + an iOS install.
-          flutter-version: 3.47.9
+          # Pinned: "latest stable" changes under us (3.50 failed an unmigrated
+          # build). Raise it on purpose, together with the local toolchain
+          # (tool/fl, .devcontainer/Dockerfile), after analyze + tests + an
+          # iOS install pass on the new version.
+          flutter-version: 3.50.2
           cache: true
       - run: flutter pub get
       - run: flutter analyze
@@ -49,11 +49,11 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          # Pinned: "latest stable" changes under us (3.50 deprecated
-          # package:flutter/material.dart, and its 64 analyzer notices failed
-          # the build). Raise it on purpose, together with the local
-          # toolchain, after checking analyze + tests + an iOS install.
-          flutter-version: 3.47.9
+          # Pinned: "latest stable" changes under us (3.50 failed an unmigrated
+          # build). Raise it on purpose, together with the local toolchain
+          # (tool/fl, .devcontainer/Dockerfile), after analyze + tests + an
+          # iOS install pass on the new version.
+          flutter-version: 3.50.2
           cache: true
       - run: flutter pub get
       # No android/key.properties + cycle-release.jks in CI (both gitignored,
@@ -81,11 +81,11 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          # Pinned: "latest stable" changes under us (3.50 deprecated
-          # package:flutter/material.dart, and its 64 analyzer notices failed
-          # the build). Raise it on purpose, together with the local
-          # toolchain, after checking analyze + tests + an iOS install.
-          flutter-version: 3.47.9
+          # Pinned: "latest stable" changes under us (3.50 failed an unmigrated
+          # build). Raise it on purpose, together with the local toolchain
+          # (tool/fl, .devcontainer/Dockerfile), after analyze + tests + an
+          # iOS install pass on the new version.
+          flutter-version: 3.50.2
           cache: true
       - run: flutter pub get
       # No Apple signing identity is configured here (free Apple ID, no paid

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A small filled circle for a bike profile's colour. Always drawn with a
 /// subtle mid-grey border so light colours (white, silver) stay visible

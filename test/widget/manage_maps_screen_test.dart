@@ -5,7 +5,7 @@ import 'package:cycle/features/map/application/map_providers.dart';
 import 'package:cycle/features/map/domain/map_install_link.dart';
 import 'package:cycle/features/map/domain/map_region.dart';
 import 'package:cycle/features/map/presentation/manage_maps_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';

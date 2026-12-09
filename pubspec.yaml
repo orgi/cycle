@@ -19,7 +19,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # Semantic version (https://semver.org). The +N build number = Android
 # versionCode; bump it every release. Keep CHANGELOG.md in step, then run
 # `tool/fl python3 tool/gen_version.py` to refresh lib/core/app_version.dart.
-version: 0.17.1+2078
+version: 0.17.2+2079
 
 environment:
   sdk: ^3.12.0
@@ -33,12 +33,15 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # Material widgets, standalone since Flutter 3.47 (package:flutter/material.dart
+  # is deprecated from 3.50).
+  material_ui: ^1.12.0
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
-  flutter_riverpod: ^3.3.1
-  go_router: ^17.3.0
+  flutter_riverpod: ^3.5.0
+  go_router: ^18.2.0 # 18 = material_ui (page transitions need MaterialApp from it)
   geolocator: ^14.0.2
   wakelock_plus: ^1.6.1
   mapsforge_flutter: ^4.0.0

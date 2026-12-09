@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A single large, glanceable metric on the dashboard: big value, small label
 /// and unit. Sized for reading at arm's length while riding.

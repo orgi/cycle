@@ -12,7 +12,7 @@ import 'package:cycle/features/tracks/presentation/tracks_screen.dart';
 import 'package:cycle/features/tracks/presentation/widgets/ride_map.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

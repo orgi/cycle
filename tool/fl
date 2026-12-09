@@ -15,7 +15,16 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-IMAGE="${CYCLE_FLUTTER_IMAGE:-ghcr.io/cirruslabs/flutter:stable}"
+# Pinned, like CI (.github/workflows/build.yml): raise both together. Built
+# here from .devcontainer/flutter.Dockerfile on first use (cirruslabs no
+# longer publishes current Flutter images).
+FLUTTER_VERSION=3.50.2
+IMAGE="${CYCLE_FLUTTER_IMAGE:-cycle-flutter:${FLUTTER_VERSION}}"
+if [[ -z "${CYCLE_FLUTTER_IMAGE:-}" ]] && ! docker image inspect "$IMAGE" > /dev/null 2>&1; then
+  echo ">> building $IMAGE (once)…" >&2
+  docker build -t "$IMAGE" --build-arg "CYCLE_FLUTTER_VERSION=$FLUTTER_VERSION" \
+    -f "$REPO/.devcontainer/flutter.Dockerfile" "$REPO/.devcontainer" >&2
+fi
 
 DOCKER_ARGS=()
 # Pass KVM through when present so the Android emulator is accelerated.

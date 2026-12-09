@@ -1,7 +1,11 @@
 # Flutter + Android SDK + JDK, preinstalled by the cirruslabs image.
 # We extend it with the Android emulator + a system image so that
 # integration / GUI tests can run headless inside the container (KVM-accelerated).
-FROM ghcr.io/cirruslabs/flutter:stable
+# On top of the pinned Flutter toolchain (./flutter.Dockerfile, built by
+# tool/fl on first use). Rebuild after raising the Flutter version:
+#   tool/fl flutter --version        # builds cycle-flutter:<version> if needed
+#   docker build -t cycle-flutter-dev .devcontainer
+FROM localhost/cycle-flutter:3.50.2
 
 # API level used for the emulator AVD and the integration-test target.
 ARG ANDROID_API=34

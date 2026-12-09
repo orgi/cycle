@@ -36,6 +36,9 @@ dependencies:
   flutter:
     sdk: flutter
 
+  # Radl patch 6: Material from its standalone package (Flutter 3.50).
+  material_ui: ^1.12.0
+
   collection: ^1.19.1
 
   # The following adds the Cupertino Icons font to your application.
