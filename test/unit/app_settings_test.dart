@@ -113,6 +113,16 @@ void main() {
         d);
   });
 
+  test('rain radar: off by default, round trip', () {
+    const d = AppSettings();
+    expect(d.radarOverlay, isFalse);
+    expect(AppSettings.fromJson(const {'units': 'metric'}).radarOverlay, isFalse);
+    final on = d.copyWith(radarOverlay: true);
+    expect(on.toJson()['radar_overlay'], isTrue);
+    expect(AppSettings.fromJson(on.toJson()), on);
+    expect(on == d, isFalse);
+  });
+
   group('legacy (pre per-bike) wheel / auto-pause / auto-start', () {
     // What 0.7.x wrote: these four were app-wide settings.
     const old = {

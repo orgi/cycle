@@ -39,3 +39,4 @@ package's full licence text ships with its source (see `pubspec.lock` for the ex
 | Detailed map styles (`assets/render_themes/detailed*.xml`) and their symbols | LGPL-3.0 | Unmodified from mapsforge_flutter; see each file's header. |
 | Other Dart/Flutter packages | MIT, BSD-2/3-Clause, Apache-2.0 | |
 | OpenStreetMap map data (bundled Monaco demo map, downloaded maps) | ODbL 1.0 | © OpenStreetMap contributors. |
+| Rain radar (OPERA radar composite, downloaded while the radar is on; a piece of one frame is a test fixture) | CC BY 4.0 | © EUMETNET. Reprojected and recoloured by Radl. |

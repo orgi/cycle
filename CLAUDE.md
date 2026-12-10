@@ -520,6 +520,8 @@ When installing the app using adb, NEVER uninstall the existing app to avoid dat
   transition — a single global flag meant `RecordingController.stop()` released the screen
   out from under a running region download (screen sleeps → OS suspends the app → download
   drops, resuming from its `.part` file only on retry).
+* **Rain radar** (0.18.0): EUMETNET's **OPERA** European composite (CC BY 4.0, no account,
+  no key), not DWD and not RainViewer — see the milestone entry for why and how.
 
 Code is organised under `lib/` as `core/` (services, models, metrics, utils) and
 `features/<feature>/` split into `presentation/` · `application/` (Riverpod) · `domain/`.
@@ -1357,6 +1359,68 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     CHAIN group in `home_overlay_test`), GUI `integration_test/chains_test.dart` (add a chain
     in Settings, wax it, ride with the CHAIN tile counting along and turning red, the
     reminder on stop opens the chains and the stats, the tile opens the chains).
+
+* **Rain radar overlay** (0.18.0; `lib/core/radar/` pure + unit-tested,
+  `lib/features/radar/`). Switched on from the app bar's **layers menu** (`_MapLayersMenu`:
+  "Rain radar" + "Manage maps…" — the layers icon used to open Manage maps directly; it's
+  filled while the radar is on) or Settings → Appearance (`AppSettings.radarOverlay`, off by
+  default). Home map only.
+  * **Source: OPERA DBZH** (maximum reflectivity, 1 km, a frame every 5 min, out ~4 min
+    after its time, kept 24 h) from `https://s3.r1.cloud.eumetsat.int/openradar-24h/`,
+    file name from the clock (`OPERA@YYYYMMDDTHHMM@0@DBZH.tiff`, `OperaRadarSource.pathOf`),
+    no listing call. Chosen because the rider is in **Germany and Austria**: DWD's WMS
+    (`dwd:Niederschlagsradar`, easy server-rendered tiles, even a +2 h nowcast) returns
+    no-data (-999 via GetFeatureInfo) for Graz, Vienna, Klagenfurt and Bozen; RainViewer's
+    free tier stops at zoom 7, has no nowcast since 2026 and is personal/educational only;
+    GeoSphere Austria publishes only NetCDF4/HDF5 grids (~0.8 MB a step, slow). OPERA has
+    no Austrian or Italian radars in its node list, but neighbours cover Vienna; whether
+    rain in Carinthia's valleys shows is the radars' limit, not the app's. The bucket
+    answers **403** (not 404) for a frame not out yet. If EUMETNET moves it again, the
+    backup is `https://object-store.os-api.cci1.ecmwf.int/openradar-24h-backup`.
+  * **Only the needed bytes**: the file is a cloud-optimised GeoTIFF (3800 × 4400, 512 px
+    Deflate tiles, two float32 samples per pixel — DBZH + quality — overviews at 2-16 km).
+    `parseCloudGeoTiff` (our own minimal reader: classic TIFF, chunky float32, Deflate, LAEA
+    GeoKeys — anything else is a `FormatException`, so a format change shows "no radar",
+    not a wrong picture) reads the header from one 16 KB range request; `radarTilesFor`
+    picks the coarsest level whose pixels cover ≤ 2 screen pixels (≤ 4 tiles, else
+    coarser) and only those tiles are range-fetched. Samples are packed to a byte
+    (`radarLevelOf`: NaN = covered/no echo → 0, fill -9999000 = no coverage → 255, else
+    0.5 dBZ steps). Drawn from 10 dBZ; no coverage is a faint grey.
+  * **Projection:** ellipsoidal Lambert azimuthal equal-area (`LaeaProjection`, Snyder),
+    GeoKeys: centre 55° N 10° E, FE 1 950 000, FN -2 100 000, WGS 84; model origin (0, 0)
+    at the top-left. Checked against EPSG Guidance Note 7-2's worked example (to the cm)
+    and against DWD's radar for the same 5 minutes (echoes overlap best at zero shift).
+    Overview pixel size = extent / width (3800/237 ≠ 16).
+  * **Drawing: our own overlay widget, not a second mapsforge `TileView`** —
+    `TileJobQueue._currentJob` is **static**, so two tile views abort each other's jobs.
+    `RadarOverlay` (a `MapsforgeView` child *before* the marker overlay, so track and dot
+    stay on top; `IgnorePointer`) renders one image for the screen plus half a screen around
+    it at the current zoom (`rasterizeRadar` in `Isolate.run`; projection exact every 16 px,
+    interpolated between), shown through mapsforge's `TransformWidget` (pinch/shift); it
+    re-renders only on leaving that area, a zoom change or a new frame/tiles, and keeps the
+    old image (scaled) meanwhile. `decodeImageFromPixels` with `rgba8888` takes
+    **premultiplied** alpha (`radarRgbaTable`).
+  * **When it downloads** (`RadarController`): only while on **and** the app is in the
+    foreground (`radarForegroundProvider`); on switch-on / coming back it checks at once,
+    then at frame time + 10 min (the next frame's), retrying every 2 min when the server is
+    unreachable or has nothing. A picture older than 45 min is dropped (rain moves); older
+    than 15 min shows its age in amber. A failed tile isn't retried for 30 s (the overlay
+    asks on every map move). Your position never goes out — only which 512 km tile.
+  * **Credit (CC BY):** `RadarCredit` on the OSM credit's line, to its left (the line is
+    now a `Row`): colour scale, picture time or why there's none ("Radar …", "Radar
+    offline", "No radar data"), then "· © EUMETNET" as its own `Text` — on a narrow phone
+    only the status is ellipsised, never the credit (the 320 dp emulator cut it to
+    "© EU…" while it was one string); tap = licence. About has `radarCreditTile` (source, licence, "reprojected and
+    recoloured"). NOTICE.md lists it. `test/fixtures/opera/` holds the first 30 KB of a real
+    frame (header + the 16 km overview) with its CC BY note.
+  * Tests: unit (`laea_projection_test`, `cloud_geotiff_test` — real fixture + synthetic
+    COGs from `test/support/test_cog.dart`, `radar_palette_test`, `radar_frame_test`,
+    `radar_raster_test` — per-pixel against exact projection, `radar_source_test` — range
+    requests via `rangeServingClient`, `radar_controller_test` — schedule, offline, max age,
+    background, tile retry), widget (`radar_credit_test`, radar switch + About credit in
+    `settings_screen_test`), GUI `integration_test/radar_test.dart` (layers menu → a
+    synthetic OPERA frame with rain over Monaco, served through the real source, is drawn;
+    off again). `map_test` now opens Manage maps through the layers menu.
 
 ## Known gotchas
 

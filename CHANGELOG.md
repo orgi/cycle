@@ -8,6 +8,19 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-10
+
+### Added
+- Rain radar on the map. Turn it on in the map's layers menu (the layers icon, which now
+  also holds "Manage maps…") or in Settings → Appearance. It shows where it's raining now,
+  from light (light blue) to heavy (red, magenta). It comes from EUMETNET's European radar
+  composite, which covers all of Germany and Austria: a new picture every 5 minutes, about
+  4-5 minutes behind real time. Below the stats: the picture's time (amber, with its age,
+  once it's over 15 minutes old) and the radar's credit. Only the part around you is
+  downloaded, and only while Radl is open and the radar is on: a few KB per picture in dry
+  weather, up to ~2 MB an hour in heavy rain. Your position isn't sent anywhere, only which
+  512 km square of the picture to download.
+
 ## [0.17.2] - 2026-12-08
 
 ### Changed
@@ -856,7 +869,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.17.2...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/orgi/cycle/compare/v0.17.2...v0.18.0
 [0.17.2]: https://github.com/orgi/cycle/compare/v0.17.1...v0.17.2
 [0.17.1]: https://github.com/orgi/cycle/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/orgi/cycle/compare/v0.16.0...v0.17.0

@@ -70,6 +70,7 @@ class AppSettings {
     this.keepScreenOnMinutes = 0,
     this.continueRideWithinMinutes = 30,
     this.placesEnabled = true,
+    this.radarOverlay = false,
     this.legacyBikeSettings,
   });
 
@@ -137,6 +138,11 @@ class AppSettings {
   /// default; without places it does nothing.
   final bool placesEnabled;
 
+  /// Whether the home map shows the rain radar (EUMETNET's OPERA composite).
+  /// Off by default: it downloads a radar picture every 5 minutes while the
+  /// app is open.
+  final bool radarOverlay;
+
   /// [continueRideWithinMinutes] as a duration, or null when off.
   Duration? get continueRideWindow => continueRideWithinMinutes > 0
       ? Duration(minutes: continueRideWithinMinutes)
@@ -164,6 +170,7 @@ class AppSettings {
     int? keepScreenOnMinutes,
     int? continueRideWithinMinutes,
     bool? placesEnabled,
+    bool? radarOverlay,
   }) =>
       AppSettings(
         units: units ?? this.units,
@@ -185,6 +192,7 @@ class AppSettings {
         continueRideWithinMinutes:
             continueRideWithinMinutes ?? this.continueRideWithinMinutes,
         placesEnabled: placesEnabled ?? this.placesEnabled,
+        radarOverlay: radarOverlay ?? this.radarOverlay,
         legacyBikeSettings: legacyBikeSettings,
       );
 
@@ -202,6 +210,7 @@ class AppSettings {
         'keep_screen_on_min': keepScreenOnMinutes,
         'continue_ride_min': continueRideWithinMinutes,
         'places': placesEnabled,
+        'radar_overlay': radarOverlay,
         ...?legacyBikeSettings?.toJson(),
       };
 
@@ -224,6 +233,7 @@ class AppSettings {
         keepScreenOnMinutes: _minutes(json['keep_screen_on_min']) ?? 0,
         continueRideWithinMinutes: _minutes(json['continue_ride_min']) ?? 30,
         placesEnabled: json['places'] as bool? ?? true,
+        radarOverlay: json['radar_overlay'] as bool? ?? false,
         legacyBikeSettings: _legacyBikeKeys.any(json.containsKey)
             ? BikeSettings.fromJson(json)
             : null,
@@ -255,6 +265,7 @@ class AppSettings {
       other.keepScreenOnMinutes == keepScreenOnMinutes &&
       other.continueRideWithinMinutes == continueRideWithinMinutes &&
       other.placesEnabled == placesEnabled &&
+      other.radarOverlay == radarOverlay &&
       other.legacyBikeSettings == legacyBikeSettings;
 
   @override
@@ -272,5 +283,6 @@ class AppSettings {
       keepScreenOnMinutes,
       continueRideWithinMinutes,
       placesEnabled,
+      radarOverlay,
       legacyBikeSettings);
 }

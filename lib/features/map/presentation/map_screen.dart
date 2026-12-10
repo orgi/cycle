@@ -28,6 +28,8 @@ import '../../dashboard/application/keep_screen_on_providers.dart';
 import '../../dashboard/application/ride_providers.dart';
 import '../../dashboard/presentation/ride_notice_presenter.dart';
 import '../../places/application/ride_places_providers.dart';
+import '../../radar/presentation/radar_credit.dart';
+import '../../radar/presentation/radar_overlay.dart';
 import '../../tracks/application/oruxmaps_import_service.dart';
 import '../../tracks/application/oruxmaps_providers.dart';
 import '../../routing/application/follow_route_providers.dart';
@@ -738,12 +740,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
             tooltip: 'Sensors',
             onPressed: () => context.push('/sensors'),
           ),
-          IconButton(
-            key: const Key('manageMapsButton'),
-            icon: const Icon(Icons.layers_outlined),
-            tooltip: 'Manage maps',
-            onPressed: () => context.push('/maps'),
-          ),
+          const _MapLayersMenu(),
           IconButton(
             key: const Key('openSettingsButton'),
             icon: const Icon(Icons.settings_outlined),
@@ -773,6 +770,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
                   key: ObjectKey(model),
                   mapModel: model,
                   children: [
+                    // Below the track and location dot.
+                    RadarOverlay(mapModel: model),
                     MarkerDatastoreOverlay(
                       mapModel: model,
                       datastore: _markers,
@@ -881,11 +880,25 @@ class _MapScreenState extends ConsumerState<MapScreen>
           ),
           // Required map-data credit (ODbL), below the stats: in the
           // iPhone's home-indicator strip, or just above Android's
-          // navigation bar (see osmCreditLayout).
+          // navigation bar (see osmCreditLayout). The rain radar's credit
+          // (CC BY), while it's on, on the same line to the left; on a
+          // narrow phone its status is shortened, never the credit.
           Positioned(
+            left: 8,
             right: 8,
             bottom: bottomLayout.creditBottom,
-            child: const OsmAttribution(),
+            child: const Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: RadarCredit(),
+                  ),
+                ),
+                SizedBox(width: 8),
+                OsmAttribution(),
+              ],
+            ),
           ),
         ],
       ),
@@ -1022,6 +1035,40 @@ class _MapPickerMenu extends ConsumerWidget {
             checked: selected == m.fileName,
             child: Text(mapDisplayName(m.fileName)),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+/// App-bar menu for what the map shows: the rain radar on top of it, and the
+/// installed maps ("Manage maps…"). The icon is filled while the radar is on.
+class _MapLayersMenu extends ConsumerWidget {
+  const _MapLayersMenu();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final radar = ref.watch(settingsProvider.select((s) => s.radarOverlay));
+    return PopupMenuButton<String>(
+      key: const Key('mapLayersMenu'),
+      icon: Icon(radar ? Icons.layers : Icons.layers_outlined),
+      tooltip: 'Map layers',
+      onSelected: (value) => switch (value) {
+        'radar' => ref.read(settingsProvider.notifier).setRadarOverlay(!radar),
+        _ => context.push('/maps'),
+      },
+      itemBuilder: (_) => [
+        CheckedPopupMenuItem<String>(
+          key: const Key('radarToggleItem'),
+          value: 'radar',
+          checked: radar,
+          child: const Text('Rain radar'),
+        ),
+        const PopupMenuDivider(),
+        const PopupMenuItem<String>(
+          key: Key('manageMapsItem'),
+          value: 'maps',
+          child: _MenuRow(icon: Icons.layers_outlined, label: 'Manage maps…'),
         ),
       ],
     );

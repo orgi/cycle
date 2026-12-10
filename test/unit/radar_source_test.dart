@@ -1,0 +1,115 @@
+import 'dart:io';
+
+import 'package:cycle/core/radar/radar_frame.dart';
+import 'package:cycle/core/radar/radar_palette.dart';
+import 'package:cycle/core/radar/radar_source.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import '../support/test_cog.dart';
+
+void main() {
+  final time = DateTime.utc(2026, 12, 9, 20, 35);
+  const name = '2026/12/09/OPERA/COMP/OPERA@20261209T2035@0@DBZH.tiff';
+  double sample(int col, int row) =>
+      row < 8 ? double.nan : (col < 4 ? -9999000 : 20 + col / 2);
+
+  test('file names follow from the clock (UTC)', () {
+    expect(OperaRadarSource.pathOf(time), name);
+    expect(OperaRadarSource.pathOf(DateTime.utc(2027, 1, 2, 3, 5)),
+        '2027/01/02/OPERA/COMP/OPERA@20270102T0305@0@DBZH.tiff');
+    expect(OperaRadarSource().uriOf(time).toString(),
+        'https://s3.r1.cloud.eumetsat.int/openradar-24h/$name');
+  });
+
+  test('newest candidate frames: 5-minute slots, 3 minutes back', () {
+    expect(radarCandidateTimes(DateTime.utc(2026, 12, 9, 20, 43, 30), count: 3), [
+      DateTime.utc(2026, 12, 9, 20, 40),
+      DateTime.utc(2026, 12, 9, 20, 35),
+      DateTime.utc(2026, 12, 9, 20, 30),
+    ]);
+    // Across midnight, from a local time.
+    expect(radarCandidateTimes(DateTime.utc(2026, 12, 10, 0, 2).toLocal(),
+            count: 2),
+        [DateTime.utc(2026, 12, 9, 23, 55), DateTime.utc(2026, 12, 9, 23, 50)]);
+  });
+
+  test('header: one range request for the first 16 KB', () async {
+    final log = <String>[];
+    final source = OperaRadarSource(
+        client: rangeServingClient({name: buildTestCog(sample: sample)}, log: log));
+    final image = await source.header(time);
+    expect(image, isNotNull);
+    expect(image!.levels.first.width, 64);
+    expect(log, ['/openradar-24h/$name bytes=0-16383']);
+  });
+
+  test('a longer header is read again, longer', () async {
+    final log = <String>[];
+    final source = OperaRadarSource(
+        client: rangeServingClient(
+            {name: buildTestCog(sample: sample, gap: 20000)},
+            log: log));
+    expect(await source.header(time), isNotNull);
+    expect(log, hasLength(2));
+    expect(log.last, matches(RegExp(r'bytes=0-(\d+)$')));
+  });
+
+  test('a frame not published yet is null, not an error', () async {
+    final source = OperaRadarSource(client: rangeServingClient({}));
+    expect(await source.header(time), isNull);
+    final notFound = OperaRadarSource(
+        client: MockClient((_) async => http.Response('', 404)));
+    expect(await notFound.header(time), isNull);
+  });
+
+  test('server and network errors are "unreachable"', () async {
+    final failing = OperaRadarSource(
+        client: MockClient((_) async => http.Response('', 503)));
+    expect(failing.header(time), throwsA(isA<RadarUnreachable>()));
+    final offline = OperaRadarSource(
+        client: MockClient((_) async => throw const SocketException('offline')));
+    expect(offline.header(time), throwsA(isA<RadarUnreachable>()));
+  });
+
+  test('a tile: only its bytes, decoded and packed', () async {
+    final bytes = buildTestCog(sample: sample);
+    final log = <String>[];
+    final source =
+        OperaRadarSource(client: rangeServingClient({name: bytes}, log: log));
+    final image = (await source.header(time))!;
+    log.clear();
+    final level = image.levels[0];
+    final packed = await source.tile(time, image, const RadarTileKey(0, 1));
+    expect(log, [
+      '/openradar-24h/$name bytes=${level.tileOffsets[1]}-'
+          '${level.tileOffsets[1] + level.tileByteCounts[1] - 1}'
+    ]);
+    // Tile 1 holds columns 16-31, rows 0-15.
+    expect(packed[0], kRadarNoEcho); // row 0: NaN
+    expect(packed[8 * 16 + 0], radarLevelOf(20 + 16 / 2)); // col 16, row 8
+    final tile0 = await source.tile(time, image, const RadarTileKey(0, 0));
+    expect(tile0[8 * 16 + 0], kRadarNoData); // col 0, row 8
+  });
+
+  test('a server ignoring the range still works', () async {
+    final bytes = buildTestCog(sample: sample);
+    final source = OperaRadarSource(
+        client: rangeServingClient({name: bytes}, ignoreRange: true));
+    final image = (await source.header(time))!;
+    final packed = await source.tile(time, image, const RadarTileKey(0, 1));
+    expect(packed, hasLength(16 * 16));
+    expect(packed[8 * 16], radarLevelOf(28));
+  });
+
+  test('a file that disappeared mid-way is unreachable', () async {
+    final bytes = buildTestCog(sample: sample);
+    final files = {name: bytes};
+    final source = OperaRadarSource(client: rangeServingClient(files));
+    final image = (await source.header(time))!;
+    files.clear(); // expired from the 24 h cache
+    expect(source.tile(time, image, const RadarTileKey(0, 0)),
+        throwsA(isA<RadarUnreachable>()));
+  });
+}

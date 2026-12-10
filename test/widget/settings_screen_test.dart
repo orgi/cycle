@@ -33,6 +33,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // Switch to imperial.
+    await tester.scrollUntilVisible(
+        find.byKey(const Key('unitsImperial')), 200);
     await tester.tap(find.byKey(const Key('unitsImperial')));
     await tester.pumpAndSettle();
     expect((await store.load()).units, UnitSystem.imperial);
@@ -162,6 +164,21 @@ void main() {
     });
   });
 
+  testWidgets('the rain radar switch turns the map overlay on and off',
+      (tester) async {
+    final store = FakeSettingsStore();
+    await pumpSettings(tester, store);
+    final radar = find.byKey(const Key('radarOverlaySwitch'));
+    await tester.scrollUntilVisible(radar, 200);
+    expect(tester.widget<SwitchListTile>(radar).value, isFalse);
+    await tester.tap(radar);
+    await tester.pumpAndSettle();
+    expect((await store.load()).radarOverlay, isTrue);
+    await tester.tap(radar);
+    await tester.pumpAndSettle();
+    expect((await store.load()).radarOverlay, isFalse);
+  });
+
   testWidgets('About shows the app name Radl and the version', (tester) async {
     await pumpSettings(tester, FakeSettingsStore());
     final about = find.byKey(const Key('appVersionTile'));
@@ -175,6 +192,16 @@ void main() {
     expect(
         find.descendant(
             of: osm, matching: find.textContaining('© OpenStreetMap contributors')),
+        findsOneWidget);
+    // The radar's CC BY credit: source, licence, and that Radl changed it.
+    final radar = find.byKey(const Key('radarCreditTile'));
+    await tester.scrollUntilVisible(radar, 300);
+    expect(find.descendant(of: radar, matching: find.textContaining('EUMETNET')),
+        findsOneWidget);
+    expect(find.descendant(of: radar, matching: find.textContaining('CC BY 4.0')),
+        findsOneWidget);
+    expect(
+        find.descendant(of: radar, matching: find.textContaining('recoloured')),
         findsOneWidget);
   });
 

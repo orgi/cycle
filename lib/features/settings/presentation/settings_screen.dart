@@ -11,6 +11,7 @@ import '../../dashboard/application/ride_providers.dart';
 import '../../health/application/apple_health_providers.dart';
 import '../../map/presentation/osm_attribution.dart';
 import '../../places/application/ride_places_providers.dart';
+import '../../radar/presentation/radar_credit.dart';
 import '../../tracks/application/track_providers.dart';
 import '../../tracks/application/track_repair.dart';
 import '../application/bike_profile_providers.dart';
@@ -58,6 +59,18 @@ class SettingsScreen extends ConsumerWidget {
                 : settings.rideMapStyle!.label),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _pickRideMapStyle(context, ref),
+          ),
+          SwitchListTile(
+            key: const Key('radarOverlaySwitch'),
+            secondary: const Icon(Icons.umbrella_outlined),
+            title: const Text('Rain radar on the map'),
+            subtitle: const Text(
+              'European radar (EUMETNET), new every 5 min while Radl is open. '
+              'Downloads only the area around you, up to ~2 MB an hour in '
+              'heavy rain.',
+            ),
+            value: settings.radarOverlay,
+            onChanged: controller.setRadarOverlay,
           ),
           const Divider(),
           const SettingsHeader('Units'),
@@ -308,6 +321,15 @@ class SettingsScreen extends ConsumerWidget {
             subtitle: Text('Available under the Open Database License (ODbL)'),
             trailing: Icon(Icons.open_in_new),
             onTap: openOsmCopyright,
+          ),
+          const ListTile(
+            key: Key('radarCreditTile'),
+            leading: Icon(Icons.umbrella_outlined),
+            title: Text('Rain radar © EUMETNET (OPERA)'),
+            subtitle: Text('OPERA radar composite, licensed under CC BY 4.0. '
+                'Reprojected and recoloured by Radl.'),
+            trailing: Icon(Icons.open_in_new),
+            onTap: openRadarLicence,
           ),
         ],
       ),
