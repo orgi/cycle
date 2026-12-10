@@ -522,6 +522,10 @@ When installing the app using adb, NEVER uninstall the existing app to avoid dat
   drops, resuming from its `.part` file only on retry).
 * **Rain radar** (0.18.0): EUMETNET's **OPERA** European composite (CC BY 4.0, no account,
   no key), not DWD and not RainViewer — see the milestone entry for why and how.
+* **Weather (TEMP tile, 0.19.0):** **Open-Meteo**'s forecast API (no key, data CC BY 4.0,
+  in Germany DWD's ICON-D2). Its free tier is **non-commercial only** ("apps that do not
+  have subscriptions or advertising"; donations allowed) — it fits the store decision below
+  and must be revisited together with it (paid plan, or DWD data via Bright Sky).
 
 Code is organised under `lib/` as `core/` (services, models, metrics, utils) and
 `features/<feature>/` split into `presentation/` · `application/` (Riverpod) · `domain/`.
@@ -603,7 +607,8 @@ Digital Services Act, and the stores then show their address and phone to EU use
 app with no in-app monetisation can be listed as a non-trader. So: **don't add IAP/tips, ads, or a
 donation link/button inside the app** (Apple only allows external donation links for
 registered nonprofits; mentioning one in the store listing is risky too). Revisit only
-together with an address service (ladungsfähige Anschrift).
+together with an address service (ladungsfähige Anschrift) — and with the weather: Open-Meteo's
+free API (TEMP tile) is for non-commercial apps only.
 **OSM attribution (ODbL):** every map view shows `OsmAttribution` ("© OpenStreetMap
 contributors", taps open openstreetmap.org/copyright via the `cycle/oauth` `openUrl` channel)
 — home map **below** the bottom stats (`osmCreditLayout`): on iOS centred in the see-through
@@ -615,7 +620,8 @@ map view must show it too.
 Store-readiness work so far: Komoot upload removed (unofficial API), iOS volume keys removed
 (guideline 2.5.9), Elements map themes replaced by mapsforge's LGPL ones (licence). Still open
 (see the store-launch plan): open-source licences screen, OpenAndroMaps permission for in-app downloads, a store build
-without `MANAGE_EXTERNAL_STORAGE`, privacy policy.
+without `MANAGE_EXTERNAL_STORAGE`, privacy policy (it must name what leaves the phone: the radar's
+512 km tiles from EUMETNET, the TEMP tile's ~2 km position + height to Open-Meteo).
 **Licence: GPL-3.0-or-later** (`LICENSE` is the verbatim FSF text, so GitHub detects it; keep
 it that way) **plus one GPL §7 additional permission in `NOTICE.md`**: app-store
 distribution (the App Store's terms add restrictions the GPL forbids; allowed as long as the
@@ -1401,7 +1407,7 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     old image (scaled) meanwhile. `decodeImageFromPixels` with `rgba8888` takes
     **premultiplied** alpha (`radarRgbaTable`).
   * **When it downloads** (`RadarController`): only while on **and** the app is in the
-    foreground (`radarForegroundProvider`); on switch-on / coming back it checks at once,
+    foreground (`appForegroundProvider`, shared with the TEMP tile); on switch-on / coming back it checks at once,
     then at frame time + 10 min (the next frame's), retrying every 2 min when the server is
     unreachable or has nothing. A picture older than 45 min is dropped (rain moves); older
     than 15 min shows its age in amber. A failed tile isn't retried for 30 s (the overlay
@@ -1421,6 +1427,40 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     `settings_screen_test`), GUI `integration_test/radar_test.dart` (layers menu → a
     synthetic OPERA frame with rain over Monaco, served through the real source, is drawn;
     off again). `map_test` now opens Manage maps through the layers menu.
+
+* **TEMP tile — current temperature** (0.19.0; `lib/core/weather/open_meteo.dart` pure +
+  unit-tested, `lib/features/weather/`). `HomeTile.temperature` (id `temp`), added like any
+  tile; an older app drops the unknown id from a synced layout (`HomeLayout.fromJson`).
+  * **Source: Open-Meteo** `current=temperature_2m` (`timeformat=unixtime`, `timezone=GMT`;
+    answer checked to be °C, read as UTF-8 whatever the headers say). Chosen over DWD/Bright
+    Sky: gridded values at any point (Austria too), one simple API that the route forecast
+    can reuse (several coordinates per request). Terms: free API non-commercial only, limits
+    per IP (10 000/day — per phone), CC BY 4.0 with "a link next to any location Open-Meteo
+    data are displayed".
+  * **What's sent: `WeatherPoint`** — the fix snapped to a 0.02° grid (~2 km, the models'
+    own grid) and its height rounded to 10 m (`elevation=`, Open-Meteo's downscaling: 520 m
+    lower read 3.4 °C warmer in Munich). No height → parameter left out (90 m DEM of the
+    snapped point). **A height must be real**: the emulator's fixes say 0 m (TEMP read sea
+    level there), and on iOS geolocator turned "no valid height" into 0.0 — now null in
+    `AppleLocationService.toSample` (`altitudeAccuracy > 0`), which also fixed ELEV/climb.
+  * **When (`WeatherController`, `currentWeatherProvider`, autoDispose):** alive only while
+    a TEMP tile watches it, asks only in the foreground (`appForegroundProvider`, shared with
+    the radar): at the first fix, then every 15 min (`refreshEvery`), or 5 min after the last
+    request once in another cell (`refreshAfterMove`); a failure retries after 2 min, a value
+    older than 2 h (`maxAge`) is dropped. Every check that isn't due **arms the timer for
+    when it is** — a check that came early (clock change) used to end the refreshing.
+  * **Credit:** "Open-Meteo" on the tile's label line (`MapStat.detail`, which now
+    **scales down instead of ellipsising** — on a ~110 dp tile it was cut to "Open-M…";
+    CHAIN's Σ benefits too); a tap opens `WeatherInfoSheet` (value with one decimal and its
+    time, what is sent, "Weather data by Open-Meteo.com" + CC BY links); About has
+    `weatherCreditTile`; NOTICE.md lists it.
+  * Tests: unit (`open_meteo_test` — snapping, request, real answer, errors;
+    `weather_controller_test` — fake clock: first fix, 15 min / move / retry / max age,
+    background, gone with the tile; mutation-checked), widget (TEMP group in
+    `home_overlay_test` incl. a 330 px screen, `weather_info_sheet_test`, About credit,
+    `formatTemperature`), GUI `integration_test/weather_test.dart` (TEMP added in the
+    editor, an Open-Meteo answer through the real client, the snapped request, the sheet).
+    Checked on the emulator against the real API (Munich, tile + sheet).
 
 ## Known gotchas
 

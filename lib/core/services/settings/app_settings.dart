@@ -2,15 +2,19 @@ import '../../models/bike_settings.dart';
 
 /// Distance/speed unit system the UI displays in.
 enum UnitSystem {
-  metric('km', 'km/h', 'm'),
-  imperial('mi', 'mph', 'ft');
+  metric('km', 'km/h', 'm', '°C'),
+  imperial('mi', 'mph', 'ft', '°F');
 
-  const UnitSystem(this.distanceLabel, this.speedLabel, this.elevationLabel);
+  const UnitSystem(this.distanceLabel, this.speedLabel, this.elevationLabel,
+      this.temperatureLabel);
   final String distanceLabel;
   final String speedLabel;
 
   /// Heights and climb.
   final String elevationLabel;
+
+  /// Air temperature.
+  final String temperatureLabel;
 }
 
 /// App + map colour scheme. Each restyles the UI, the offline map render theme,

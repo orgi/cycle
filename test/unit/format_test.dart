@@ -34,6 +34,19 @@ void main() {
     });
   });
 
+  group('formatTemperature', () {
+    test('whole degrees, °F for imperial', () {
+      expect(formatTemperature(4.6, UnitSystem.metric), '5');
+      expect(formatTemperature(-0.4, UnitSystem.metric), '0'); // no "-0"
+      expect(formatTemperature(-3.6, UnitSystem.metric), '-4');
+      expect(formatTemperature(0, UnitSystem.imperial), '32');
+      expect(formatTemperature(-40, UnitSystem.imperial), '-40');
+      expect(formatTemperature(4.6, UnitSystem.imperial), '40');
+      expect(UnitSystem.metric.temperatureLabel, '°C');
+      expect(UnitSystem.imperial.temperatureLabel, '°F');
+    });
+  });
+
   group('formatElevation', () {
     test('whole metres, or feet for imperial', () {
       expect(formatElevation(612.4, UnitSystem.metric), '612');

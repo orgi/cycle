@@ -12,6 +12,7 @@ import '../../health/application/apple_health_providers.dart';
 import '../../map/presentation/osm_attribution.dart';
 import '../../places/application/ride_places_providers.dart';
 import '../../radar/presentation/radar_credit.dart';
+import '../../weather/presentation/weather_info_sheet.dart';
 import '../../tracks/application/track_providers.dart';
 import '../../tracks/application/track_repair.dart';
 import '../application/bike_profile_providers.dart';
@@ -330,6 +331,14 @@ class SettingsScreen extends ConsumerWidget {
                 'Reprojected and recoloured by Radl.'),
             trailing: Icon(Icons.open_in_new),
             onTap: openRadarLicence,
+          ),
+          const ListTile(
+            key: Key('weatherCreditTile'),
+            leading: Icon(Icons.thermostat),
+            title: Text('Weather data by Open-Meteo.com'),
+            subtitle: Text('For the TEMP tile. Licensed under CC BY 4.0.'),
+            trailing: Icon(Icons.open_in_new),
+            onTap: openOpenMeteo,
           ),
         ],
       ),

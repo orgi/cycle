@@ -8,6 +8,26 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-10
+
+### Added
+- A TEMP tile for the home screen (long-press a tile, pick "Temperature"): the air
+  temperature where you are, in whole degrees (°F with imperial units), from Open-Meteo's
+  weather models (in Germany DWD's ICON-D2). It's fetched only while the tile is on the home
+  screen and Radl is open: every 15 minutes, or after 5 minutes once you've ridden into
+  another area. Only your position rounded to about 2 km, and your height rounded to 10 m,
+  are sent (the height keeps a valley's temperature from being a mountain's). A tap shows
+  the value with its time, and the source with its link. Without a connection the last value
+  stays for up to 2 hours.
+
+### Changed
+- The small text on a tile's label line (the CHAIN tile's Σ, the TEMP tile's source) gets
+  smaller on a narrow tile instead of being cut off.
+
+### Fixed
+- iPhone: a GPS fix without a valid height counted as 0 m above sea level (ELEV showed 0,
+  and it could count as a climb). It now counts as no height.
+
 ## [0.18.0] - 2026-12-10
 
 ### Added
@@ -869,7 +889,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/orgi/cycle/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/orgi/cycle/compare/v0.17.2...v0.18.0
 [0.17.2]: https://github.com/orgi/cycle/compare/v0.17.1...v0.17.2
 [0.17.1]: https://github.com/orgi/cycle/compare/v0.17.0...v0.17.1

@@ -5,6 +5,7 @@ import 'package:cycle/core/radar/cloud_geotiff.dart';
 import 'package:cycle/core/radar/radar_frame.dart';
 import 'package:cycle/core/radar/radar_source.dart';
 import 'package:cycle/core/services/settings/app_settings.dart';
+import 'package:cycle/features/dashboard/application/app_foreground_providers.dart';
 import 'package:cycle/features/radar/application/radar_providers.dart';
 import 'package:cycle/features/settings/application/settings_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,7 +42,7 @@ class FakeRadarSource implements RadarSource {
       '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 }
 
-class _Foreground extends RadarForeground {
+class _Foreground extends AppForeground {
   @override
   bool build() => true;
 }
@@ -70,7 +71,7 @@ void main() {
           .overrideWithValue(FakeSettingsStore(AppSettings(radarOverlay: enabled))),
       radarSourceProvider.overrideWithValue(source),
       radarClockProvider.overrideWithValue(() => now),
-      radarForegroundProvider.overrideWith(_Foreground.new),
+      appForegroundProvider.overrideWith(_Foreground.new),
     ]);
     addTearDown(container.dispose);
     container.listen(radarControllerProvider, (_, _) {});
@@ -208,7 +209,7 @@ void main() {
   testWidgets('in the background nothing is fetched; back in front it checks',
       (tester) async {
     await start(tester, published: [at(20, 35)]);
-    container.read(radarForegroundProvider.notifier).set(false);
+    container.read(appForegroundProvider.notifier).set(false);
     await settle(tester);
     source.calls.clear();
     source.published.add(at(20, 40));
@@ -216,7 +217,7 @@ void main() {
     expect(source.calls, isEmpty);
     expect(state().frame!.time, at(20, 35)); // kept for coming back
 
-    container.read(radarForegroundProvider.notifier).set(true);
+    container.read(appForegroundProvider.notifier).set(true);
     await settle(tester);
     // 21:03: looks back to the shown 20:35 and finds 20:40.
     expect(source.calls.first, 'header 21:00');

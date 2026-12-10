@@ -21,6 +21,15 @@ double elevationInUnits(double meters, UnitSystem units) =>
 String formatElevation(double meters, UnitSystem units) =>
     elevationInUnits(meters, units).round().toString();
 
+/// Converts a temperature in °C to the user's units (°F for imperial).
+double temperatureInUnits(double celsius, UnitSystem units) =>
+    units == UnitSystem.imperial ? celsius * 9 / 5 + 32 : celsius;
+
+/// A temperature in whole degrees of the user's units (value only; unit
+/// label separate) — a weather model's value isn't more exact than that.
+String formatTemperature(double celsius, UnitSystem units) =>
+    temperatureInUnits(celsius, units).round().toString();
+
 String formatSpeedKmh(double kmh) => kmh.toStringAsFixed(2);
 
 String formatDistanceKm(double km) => km.toStringAsFixed(2);

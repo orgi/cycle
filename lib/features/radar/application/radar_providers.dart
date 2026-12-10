@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/radar/radar_frame.dart';
 import '../../../core/radar/radar_raster.dart';
 import '../../../core/radar/radar_source.dart';
+import '../../dashboard/application/app_foreground_providers.dart';
 import '../../settings/application/settings_providers.dart';
 
 /// Where radar frames come from. Overridable in tests (and the emulator GUI
@@ -24,31 +24,6 @@ final radarRasterizerProvider =
       (ref) =>
           (job) => Isolate.run(() => rasterizeRadar(job)),
     );
-
-/// Whether the app is in the foreground. The radar only downloads then.
-/// Overridable in tests.
-final radarForegroundProvider = NotifierProvider<RadarForeground, bool>(
-  RadarForeground.new,
-);
-
-class RadarForeground extends Notifier<bool> {
-  @override
-  bool build() {
-    final listener = AppLifecycleListener(
-      onStateChange: (s) {
-        state =
-            s == AppLifecycleState.resumed || s == AppLifecycleState.inactive;
-      },
-    );
-    ref.onDispose(listener.dispose);
-    final now = WidgetsBinding.instance.lifecycleState;
-    return now == null ||
-        now == AppLifecycleState.resumed ||
-        now == AppLifecycleState.inactive;
-  }
-
-  void set(bool foreground) => state = foreground;
-}
 
 enum RadarStatus {
   /// The radar overlay is switched off.
@@ -122,7 +97,7 @@ class RadarController extends Notifier<RadarState> {
   @override
   RadarState build() {
     final enabled = ref.watch(settingsProvider.select((s) => s.radarOverlay));
-    final foreground = ref.watch(radarForegroundProvider);
+    final foreground = ref.watch(appForegroundProvider);
     _disposed = false;
     ref.onDispose(() {
       _disposed = true;
@@ -153,7 +128,7 @@ class RadarController extends Notifier<RadarState> {
   bool get _active =>
       !_disposed &&
       ref.read(settingsProvider).radarOverlay &&
-      ref.read(radarForegroundProvider);
+      ref.read(appForegroundProvider);
 
   /// Looks for a picture newer than the one shown and loads it with the
   /// tiles of the last requested area. Single-flight.

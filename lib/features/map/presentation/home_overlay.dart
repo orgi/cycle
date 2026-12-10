@@ -17,6 +17,7 @@ import '../../routing/application/follow_route_providers.dart';
 import '../../routing/domain/follow_route.dart';
 import '../../sensors/application/sensor_providers.dart';
 import '../../settings/application/settings_providers.dart';
+import '../../weather/application/weather_providers.dart';
 import '../application/home_layout_providers.dart';
 import 'elevation_profile_strip.dart';
 import 'time_stat.dart';
@@ -492,6 +493,7 @@ IconData _icon(HomeTile t) => switch (t) {
       HomeTile.cadence => Icons.autorenew,
       HomeTile.power => Icons.bolt,
       HomeTile.chain => Icons.link,
+      HomeTile.temperature => Icons.thermostat,
       HomeTile.rideProfile => Icons.area_chart_outlined,
       HomeTile.routeProfile => Icons.landscape_outlined,
     };
@@ -612,6 +614,17 @@ class HomeTileView extends ConsumerWidget {
               ? null
               : const Icon(Icons.water_drop_outlined,
                   size: 14, color: Colors.white38),
+        );
+      case HomeTile.temperature:
+        // A weather model's value for the rider's area; the source's credit
+        // (CC BY: next to the data) on the label line.
+        final c = ref.watch(
+            currentWeatherProvider.select((w) => w.current?.temperatureC));
+        return stat(
+          c == null ? '—' : formatTemperature(c, units),
+          c == null ? '' : units.temperatureLabel,
+          key: const Key('temperatureTile'),
+          detail: 'Open-Meteo',
         );
       case HomeTile.rideProfile:
         final (profile, climb) = ref.watch(rideMetricsProvider
@@ -764,16 +777,20 @@ class MapStat extends StatelessWidget {
               ),
               if (detail != null) ...[
                 const SizedBox(width: 6),
+                // Smaller on a narrow tile, never cut: a cut number would be
+                // wrong (CHAIN's Σ), and TEMP's credit must stay readable.
                 Expanded(
-                  child: Text(
-                    detail!,
-                    key: const Key('mapStatDetail'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: Colors.white60,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      detail!,
+                      key: const Key('mapStatDetail'),
+                      maxLines: 1,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: Colors.white60,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                 ),

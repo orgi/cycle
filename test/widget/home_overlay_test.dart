@@ -19,6 +19,9 @@ import 'package:cycle/features/routing/domain/route_navigator.dart';
 import 'package:cycle/features/sensors/application/sensor_providers.dart';
 import 'package:cycle/features/settings/application/bike_profile_providers.dart';
 import 'package:cycle/features/settings/application/settings_providers.dart';
+import 'package:cycle/core/weather/open_meteo.dart';
+import 'package:cycle/features/weather/application/weather_providers.dart';
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +29,13 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/fakes.dart';
 
 /// Records nothing: just the state, and whether a start was a manual one.
+class _Weather extends WeatherController {
+  _Weather(this.fixed);
+  final WeatherState fixed;
+  @override
+  WeatherState build() => fixed;
+}
+
 class _Recording extends RecordingController {
   bool? manual;
 
@@ -248,6 +258,83 @@ void main() {
       expect(find.byKey(const Key('mapStatDetail')), findsNothing);
       await tester.tap(find.byKey(const Key('chainTile')));
       expect(tapped, [HomeTile.chain]);
+    });
+  });
+
+  group('TEMP tile', () {
+    final tempLayout = HomeLayout.standard
+        .replace(const TilePos(bottom, 1, 2), HomeTile.temperature);
+    final at = DateTime.utc(2026, 12, 10, 8, 0);
+    Object weather(WeatherState s) =>
+        currentWeatherProvider.overrideWith(() => _Weather(s));
+
+    testWidgets('whole degrees, with the source\'s credit next to it; a tap '
+        'is for the details', (tester) async {
+      final tapped = <HomeTile>[];
+      await pump(tester,
+          layout: tempLayout,
+          overrides: [
+            weather(WeatherState(WeatherStatus.ready,
+                CurrentWeather(time: at, temperatureC: 4.6))),
+          ],
+          onTileTap: (t) => () => tapped.add(t));
+      expect(find.text('TEMP'), findsOneWidget);
+      expect(find.text('5'), findsOneWidget);
+      expect(find.text('°C'), findsOneWidget);
+      expect(find.text('Open-Meteo'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('temperatureTile')));
+      expect(tapped, [HomeTile.temperature]);
+    });
+
+    testWidgets('°F with imperial units; below zero', (tester) async {
+      await pump(tester,
+          layout: tempLayout,
+          overrides: [
+            weather(WeatherState(WeatherStatus.ready,
+                CurrentWeather(time: at, temperatureC: -3.4))),
+          ]);
+      expect(find.text('-3'), findsOneWidget);
+      await container
+          .read(settingsProvider.notifier)
+          .update(const AppSettings(units: UnitSystem.imperial));
+      await tester.pumpAndSettle();
+      expect(find.text('26'), findsOneWidget); // 25.9 °F
+      expect(find.text('°F'), findsOneWidget);
+    });
+
+    testWidgets('on a narrow phone the credit gets smaller, never cut',
+        (tester) async {
+      // Three tiles in a row of a 330 px screen; the test font draws every
+      // glyph 1 em wide, so "Open-Meteo" can't fit at its size.
+      tester.view.physicalSize = const Size(330, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pump(tester,
+          layout: tempLayout,
+          overrides: [
+            weather(WeatherState(WeatherStatus.ready,
+                CurrentWeather(time: at, temperatureC: 4.6))),
+          ]);
+      final credit = find.descendant(
+          of: find.byKey(const Key('temperatureTile')),
+          matching: find.byKey(const Key('mapStatDetail')));
+      final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: credit, matching: find.byType(RichText)));
+      expect(paragraph.didExceedMaxLines, isFalse);
+      final box = tester.getSize(find.ancestor(
+          of: credit, matching: find.byType(FittedBox)));
+      expect(paragraph.size.width, greaterThan(box.width)); // scaled down
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('no value (yet, or too old): a dash, credit still there',
+        (tester) async {
+      await pump(tester,
+          layout: tempLayout,
+          overrides: [weather(const WeatherState(WeatherStatus.waiting))]);
+      expect(find.text('—'), findsOneWidget);
+      expect(find.text('°C'), findsNothing);
+      expect(find.text('Open-Meteo'), findsOneWidget);
     });
   });
 

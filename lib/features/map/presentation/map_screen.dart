@@ -31,6 +31,7 @@ import '../../places/application/ride_places_providers.dart';
 import '../../radar/presentation/radar_credit.dart';
 import '../../radar/presentation/radar_overlay.dart';
 import '../../tracks/application/oruxmaps_import_service.dart';
+import '../../weather/presentation/weather_info_sheet.dart';
 import '../../tracks/application/oruxmaps_providers.dart';
 import '../../routing/application/follow_route_providers.dart';
 import '../../routing/domain/follow_route.dart';
@@ -821,6 +822,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
                     final bike = ref.read(bikeProfilesProvider).activeId;
                     if (bike != null) context.push('/bike-profiles/$bike/chains');
                   },
+                // The temperature's time, source and licence.
+                HomeTile.temperature => () => unawaited(showWeatherInfo(context)),
                 _ => null,
               },
               belowTop: [

@@ -14,6 +14,9 @@ enum HomeTile {
   power('pwr', 'PWR', 'Power', 'From a power meter'),
   chain('chain', 'CHAIN', 'Chain',
       'Since waxing, and Σ in total, of the chain on the bike. Tap: chains'),
+  temperature('temp', 'TEMP', 'Temperature',
+      'Air temperature where you are, from Open-Meteo (gets your area, '
+          'about 2 km). Tap: details'),
   rideProfile('ride_profile', 'RIDE', 'Ride elevation profile',
       'Height from the start of the ride until now',
       wide: true),

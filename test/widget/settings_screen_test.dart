@@ -203,6 +203,16 @@ void main() {
     expect(
         find.descendant(of: radar, matching: find.textContaining('recoloured')),
         findsOneWidget);
+    // The TEMP tile's weather (CC BY too).
+    final weather = find.byKey(const Key('weatherCreditTile'));
+    await tester.scrollUntilVisible(weather, 300);
+    expect(
+        find.descendant(
+            of: weather, matching: find.text('Weather data by Open-Meteo.com')),
+        findsOneWidget);
+    expect(
+        find.descendant(of: weather, matching: find.textContaining('CC BY 4.0')),
+        findsOneWidget);
   });
 
   testWidgets(
