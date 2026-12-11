@@ -4,6 +4,9 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import 'precip_grid.dart';
+import 'precip_type.dart';
+
 /// Where the weather is asked for: the rider's position snapped to a grid of
 /// [gridDegrees] (about 2 km — the weather models' own grid, so nothing is
 /// lost) and their height rounded to 10 m. That is all that leaves the phone.
@@ -104,10 +107,36 @@ class OpenMeteoClient {
   );
 
   /// Throws [WeatherUnavailable] when there's no usable answer.
-  Future<CurrentWeather> current(WeatherPoint point) async {
+  Future<CurrentWeather> current(WeatherPoint point) async =>
+      parseCurrentWeather(await _get(currentUri(point)));
+
+  /// The request for what's falling now at [points] — one request for all
+  /// of them; Open-Meteo answers with a list, one entry per point, in order.
+  /// Only the points are sent (no height: the terrain's of each point).
+  Uri precipUri(List<PrecipPoint> points) => _base.replace(
+    queryParameters: {
+      'latitude': points.map((p) => p.latitudeText).join(','),
+      'longitude': points.map((p) => p.longitudeText).join(','),
+      'current':
+          'temperature_2m,dew_point_2m,rain,showers,snowfall,weather_code',
+      'timeformat': 'unixtime',
+      'timezone': 'GMT',
+    },
+  );
+
+  /// The current weather at [points], in the same order, as far as the
+  /// precipitation's type needs it. Throws [WeatherUnavailable] when there's
+  /// no usable answer.
+  Future<List<PrecipSample>> precipSamples(List<PrecipPoint> points) async {
+    if (points.isEmpty) return const [];
+    return parsePrecipSamples(await _get(precipUri(points)), points.length);
+  }
+
+  /// The answer's body, read as UTF-8 whatever the headers say ("°C").
+  Future<String> _get(Uri uri) async {
     final http.Response response;
     try {
-      response = await _client.get(currentUri(point)).timeout(_timeout);
+      response = await _client.get(uri).timeout(_timeout);
     } on TimeoutException {
       throw const WeatherUnavailable('timeout');
     } on SocketException catch (e) {
@@ -120,10 +149,54 @@ class OpenMeteoClient {
     if (response.statusCode != 200) {
       throw WeatherUnavailable('HTTP ${response.statusCode}');
     }
-    // UTF-8 whatever the headers say ("°C").
-    return parseCurrentWeather(utf8.decode(response.bodyBytes,
-        allowMalformed: true));
+    return utf8.decode(response.bodyBytes, allowMalformed: true);
   }
+}
+
+/// Reads Open-Meteo's answer to [OpenMeteoClient.precipUri] for [count]
+/// points: a list, or one object for a single point. Throws
+/// [WeatherUnavailable] for anything unexpected.
+List<PrecipSample> parsePrecipSamples(String body, int count) {
+  try {
+    final json = jsonDecode(body);
+    final entries = json is List ? json : [json];
+    if (entries.length != count) {
+      throw WeatherUnavailable('${entries.length} answers for $count points');
+    }
+    return [
+      for (final e in entries.cast<Map<String, dynamic>>())
+        _precipSampleOf(e),
+    ];
+  } on WeatherUnavailable {
+    rethrow;
+  } catch (e) {
+    throw WeatherUnavailable('unreadable answer ($e)');
+  }
+}
+
+PrecipSample _precipSampleOf(Map<String, dynamic> entry) {
+  final current = entry['current'] as Map<String, dynamic>;
+  final units = entry['current_units'] as Map<String, dynamic>?;
+  for (final (name, unit) in [
+    ('temperature_2m', '°C'),
+    ('dew_point_2m', '°C'),
+    ('rain', 'mm'),
+    ('showers', 'mm'),
+    ('snowfall', 'cm'),
+  ]) {
+    final got = units?[name];
+    if (got != null && got != unit) {
+      throw WeatherUnavailable('unexpected unit $got for $name');
+    }
+  }
+  double value(String name) => (current[name] as num?)?.toDouble() ?? 0;
+  return PrecipSample(
+    rainMm: value('rain') + value('showers'),
+    snowfallCm: value('snowfall'),
+    temperatureC: (current['temperature_2m'] as num).toDouble(),
+    dewPointC: (current['dew_point_2m'] as num).toDouble(),
+    weatherCode: (current['weather_code'] as num?)?.toInt(),
+  );
 }
 
 /// Reads Open-Meteo's answer to [OpenMeteoClient.currentUri]. Throws

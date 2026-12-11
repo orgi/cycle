@@ -52,6 +52,9 @@ class SettingsController extends Notifier<AppSettings> {
   Future<void> setRadarOverlay(bool enabled) =>
       update(state.copyWith(radarOverlay: enabled));
 
+  Future<void> setRadarSnow(bool enabled) =>
+      update(state.copyWith(radarSnow: enabled));
+
   Future<void> setRetentionDays(int days) =>
       update(state.copyWith(retentionDays: days.clamp(1, 365)));
 

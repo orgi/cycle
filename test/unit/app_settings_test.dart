@@ -123,6 +123,17 @@ void main() {
     expect(on == d, isFalse);
   });
 
+  test('snow on the radar: on by default, round trip', () {
+    const d = AppSettings();
+    expect(d.radarSnow, isTrue);
+    expect(AppSettings.fromJson(const {'units': 'metric'}).radarSnow, isTrue);
+    final off = d.copyWith(radarSnow: false);
+    expect(off.toJson()['radar_snow'], isFalse);
+    expect(AppSettings.fromJson(off.toJson()), off);
+    expect(off == d, isFalse);
+    expect(off.hashCode == d.hashCode, isFalse);
+  });
+
   group('legacy (pre per-bike) wheel / auto-pause / auto-start', () {
     // What 0.7.x wrote: these four were app-wide settings.
     const old = {

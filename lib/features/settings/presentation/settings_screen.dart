@@ -73,6 +73,18 @@ class SettingsScreen extends ConsumerWidget {
             value: settings.radarOverlay,
             onChanged: controller.setRadarOverlay,
           ),
+          SwitchListTile(
+            key: const Key('radarSnowSwitch'),
+            secondary: const Icon(Icons.ac_unit),
+            title: const Text('Snow on the rain radar'),
+            subtitle: const Text(
+              'Stars where it snows, in snow\'s own colours. Sends the centres '
+              'of the ~5 km grid cells where the radar sees rain or snow to '
+              'Open-Meteo, at most every 15 min.',
+            ),
+            value: settings.radarSnow,
+            onChanged: settings.radarOverlay ? controller.setRadarSnow : null,
+          ),
           const Divider(),
           const SettingsHeader('Units'),
           RadioGroup<UnitSystem>(
@@ -336,7 +348,10 @@ class SettingsScreen extends ConsumerWidget {
             key: Key('weatherCreditTile'),
             leading: Icon(Icons.thermostat),
             title: Text('Weather data by Open-Meteo.com'),
-            subtitle: Text('For the TEMP tile. Licensed under CC BY 4.0.'),
+            subtitle: Text(
+              'For the TEMP tile and the snow on the rain radar. Licensed '
+              'under CC BY 4.0.',
+            ),
             trailing: Icon(Icons.open_in_new),
             onTap: openOpenMeteo,
           ),

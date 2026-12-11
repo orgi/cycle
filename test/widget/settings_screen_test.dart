@@ -35,6 +35,8 @@ void main() {
     // Switch to imperial.
     await tester.scrollUntilVisible(
         find.byKey(const Key('unitsImperial')), 200);
+    await tester.ensureVisible(find.byKey(const Key('unitsImperial')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('unitsImperial')));
     await tester.pumpAndSettle();
     expect((await store.load()).units, UnitSystem.imperial);
@@ -177,6 +179,24 @@ void main() {
     await tester.tap(radar);
     await tester.pumpAndSettle();
     expect((await store.load()).radarOverlay, isFalse);
+  });
+
+  testWidgets('snow on the radar: on by default, only with the radar on',
+      (tester) async {
+    final store = FakeSettingsStore();
+    await pumpSettings(tester, store);
+    final snow = find.byKey(const Key('radarSnowSwitch'));
+    await tester.scrollUntilVisible(snow, 200);
+    expect(tester.widget<SwitchListTile>(snow).value, isTrue);
+    expect(tester.widget<SwitchListTile>(snow).onChanged, isNull);
+    expect(find.descendant(of: snow, matching: find.textContaining('Open-Meteo')),
+        findsOneWidget);
+    await tester.tap(find.byKey(const Key('radarOverlaySwitch')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(snow).onChanged, isNotNull);
+    await tester.tap(snow);
+    await tester.pumpAndSettle();
+    expect((await store.load()).radarSnow, isFalse);
   });
 
   testWidgets('About shows the app name Radl and the version', (tester) async {

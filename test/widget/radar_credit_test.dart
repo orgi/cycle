@@ -2,18 +2,31 @@ import 'dart:io';
 
 import 'package:cycle/core/radar/cloud_geotiff.dart';
 import 'package:cycle/core/radar/radar_frame.dart';
+import 'package:cycle/core/services/settings/app_settings.dart';
+import 'package:cycle/features/radar/application/precip_providers.dart';
 import 'package:cycle/features/radar/application/radar_providers.dart';
 import 'package:cycle/features/radar/presentation/radar_credit.dart';
+import 'package:cycle/features/radar/presentation/radar_info_sheet.dart';
+import 'package:cycle/features/settings/application/settings_providers.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../support/fakes.dart';
 
 class _Fixed extends RadarController {
   _Fixed(this.fixed);
   final RadarState fixed;
   @override
   RadarState build() => fixed;
+}
+
+class _FixedPrecip extends PrecipController {
+  _FixedPrecip(this.fixed);
+  final PrecipState fixed;
+  @override
+  PrecipState build() => fixed;
 }
 
 void main() {
@@ -29,8 +42,10 @@ void main() {
     WidgetTester tester,
     RadarState state, {
     DateTime? now,
-    Future<void> Function()? onOpen,
+    Future<void> Function(BuildContext)? onOpen,
     double? width,
+    PrecipState precip = PrecipState.empty,
+    AppSettings settings = const AppSettings(radarOverlay: true),
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -39,6 +54,8 @@ void main() {
         overrides: [
           radarControllerProvider.overrideWith(() => _Fixed(state)),
           radarClockProvider.overrideWithValue(() => now ?? frameTime),
+          precipControllerProvider.overrideWith(() => _FixedPrecip(precip)),
+          settingsStoreProvider.overrideWithValue(FakeSettingsStore(settings)),
         ],
         child: MaterialApp(
           home: Scaffold(
@@ -90,7 +107,7 @@ void main() {
       tester,
       RadarState(RadarStatus.ready, frame),
       now: frameTime.add(const Duration(minutes: 6)),
-      onOpen: () async => opened++,
+      onOpen: (_) async => opened++,
     );
     expect(text(tester).data, 'Radar ${hhmm(frameTime)}');
     expect(owner(tester), ' · © EUMETNET');
@@ -148,5 +165,58 @@ void main() {
     expect(text(tester).data, 'Radar offline');
     await pump(tester, const RadarState(RadarStatus.unavailable));
     expect(text(tester).data, 'No radar data');
+  });
+
+  testWidgets('with snow data in use, Open-Meteo is credited too', (
+    tester,
+  ) async {
+    final withData = PrecipState({1: PrecipCell(1, frameTime)}, 1);
+    await pump(tester, RadarState(RadarStatus.ready, frame), precip: withData);
+    await tester.pump();
+    expect(find.text(' · Open-Meteo'), findsOneWidget);
+    // Not before any data, nor with the snow off.
+    await pump(tester, RadarState(RadarStatus.ready, frame));
+    await tester.pump();
+    expect(find.text(' · Open-Meteo'), findsNothing);
+    await pump(
+      tester,
+      RadarState(RadarStatus.ready, frame),
+      precip: withData,
+      settings: const AppSettings(radarOverlay: true, radarSnow: false),
+    );
+    await tester.pump();
+    expect(find.text(' · Open-Meteo'), findsNothing);
+  });
+
+  testWidgets('a tap opens the legend and sources', (tester) async {
+    await pump(tester, RadarState(RadarStatus.ready, frame));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('radarCredit')));
+    await tester.pumpAndSettle();
+    expect(find.byType(RadarInfoSheet), findsOneWidget);
+    expect(find.byKey(const Key('radarLegend')), findsOneWidget);
+  });
+
+  testWidgets('narrow, with both credits: they stay whole, nothing overflows',
+      (tester) async {
+    final withData = PrecipState({1: PrecipCell(1, frameTime)}, 1);
+    // The test font: each credit is 130 px; 200 px leave no room for the
+    // status or the scale, and not even for both credits at full size.
+    for (final width in [400.0, 280.0, 200.0]) {
+      await pump(
+        tester,
+        RadarState(RadarStatus.offline, frame),
+        now: frameTime.add(const Duration(minutes: 25)),
+        width: width,
+        precip: withData,
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull, reason: '$width px');
+      expect(find.text(' · Open-Meteo'), findsOneWidget);
+      expect(cut(tester, 'radarCreditOwner'), isFalse);
+      expect(cut(tester, 'radarCreditWeather'), isFalse);
+      final credit = tester.getRect(find.byKey(const Key('radarCredit')));
+      expect(credit.width, lessThanOrEqualTo(width + 0.01));
+    }
   });
 }

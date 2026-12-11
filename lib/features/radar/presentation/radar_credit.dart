@@ -5,7 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/radar/radar_palette.dart';
 import '../../../core/services/external_url.dart';
+import '../../settings/application/settings_providers.dart';
+import '../application/precip_providers.dart';
 import '../application/radar_providers.dart';
+import 'radar_info_sheet.dart';
 
 /// The licence of the OPERA radar composite (CC BY 4.0), which the credit
 /// links to.
@@ -18,12 +21,14 @@ Future<void> openRadarLicence() => openExternalUrl(radarLicenceUri);
 /// While the rain radar is on: a small colour scale, the time of the radar
 /// picture (amber once it's older than [RadarController.staleAfter]) or why
 /// there's none, and the credit the radar's CC BY licence requires — next to
-/// the OpenStreetMap credit, in the same style. Tapping it opens the licence.
+/// the OpenStreetMap credit, in the same style — plus Open-Meteo's while the
+/// snow's data is in use. Tapping it opens [RadarInfoSheet] (legend, sources
+/// with their links, what's sent).
 class RadarCredit extends ConsumerStatefulWidget {
-  const RadarCredit({super.key, this.onOpen = openRadarLicence});
+  const RadarCredit({super.key, this.onOpen = showRadarInfo});
 
   /// Called on tap. Injectable for tests.
-  final Future<void> Function() onOpen;
+  final Future<void> Function(BuildContext context) onOpen;
 
   @override
   ConsumerState<RadarCredit> createState() => _RadarCreditState();
@@ -51,6 +56,9 @@ class _RadarCreditState extends ConsumerState<RadarCredit> {
   Widget build(BuildContext context) {
     final radar = ref.watch(radarControllerProvider);
     if (radar.status == RadarStatus.off) return const SizedBox.shrink();
+    final snowData =
+        ref.watch(settingsProvider.select((s) => s.radarSnow)) &&
+        ref.watch(precipControllerProvider.select((p) => p.cells.isNotEmpty));
     final frame = radar.frame;
     final now = ref.read(radarClockProvider)();
     final String label;
@@ -77,12 +85,13 @@ class _RadarCreditState extends ConsumerState<RadarCredit> {
     return Semantics(
       link: true,
       label:
-          '$label. Rain radar © EUMETNET OPERA, CC BY 4.0. '
-          'Opens the licence page.',
+          '$label. Rain radar © EUMETNET OPERA, CC BY 4.0.'
+          '${snowData ? ' Rain or snow by Open-Meteo, CC BY 4.0.' : ''} '
+          'Opens the legend and sources.',
       excludeSemantics: true,
       child: GestureDetector(
         key: const Key('radarCredit'),
-        onTap: () => unawaited(widget.onOpen()),
+        onTap: () => unawaited(widget.onOpen(context)),
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: Colors.black.withValues(alpha: 0.55),
@@ -90,38 +99,95 @@ class _RadarCreditState extends ConsumerState<RadarCredit> {
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (frame != null) ...[
-                  const RadarScale(),
-                  const SizedBox(width: 5),
-                ],
-                // On a narrow phone only the status gets shortened: the
-                // credit itself is what the licence asks for.
-                Flexible(
-                  child: Text(
-                    label,
-                    key: const Key('radarCreditText'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 10, color: color),
+            child: LayoutBuilder(
+              builder: (context, constraints) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // On a narrow phone the status is shortened, and the scale
+                  // left out: the credits are what the licences ask for.
+                  if (frame != null &&
+                      constraints.maxWidth >=
+                          _creditWidth(context, snowData) + _scaleRoom)
+                    const Padding(
+                      padding: EdgeInsets.only(right: 5),
+                      child: RadarScale(),
+                    ),
+                  Flexible(
+                    child: Text(
+                      label,
+                      key: const Key('radarCreditText'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 10, color: color),
+                    ),
                   ),
-                ),
-                const Text(
-                  ' · © EUMETNET',
-                  key: Key('radarCreditOwner'),
-                  maxLines: 1,
-                  softWrap: false,
-                  style: TextStyle(fontSize: 10, color: Colors.white70),
-                ),
-              ],
+                  // Never cut: smaller type if even the whole line is too
+                  // narrow for them.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth.isFinite
+                          ? constraints.maxWidth
+                          : double.infinity,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text(
+                            ' · © EUMETNET',
+                            key: Key('radarCreditOwner'),
+                            maxLines: 1,
+                            softWrap: false,
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: Colors.white70,
+                            ),
+                          ),
+                          if (snowData)
+                            const Text(
+                              ' · Open-Meteo',
+                              key: Key('radarCreditWeather'),
+                              maxLines: 1,
+                              softWrap: false,
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: Colors.white70,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// The scale and its gap, and a little room for the status beside them.
+const double _scaleRoom = 30 + 5 + 24;
+
+/// How wide the credits are drawn.
+double _creditWidth(BuildContext context, bool snowData) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: ' · © EUMETNET${snowData ? ' · Open-Meteo' : ''}',
+      style: DefaultTextStyle.of(context).style.merge(
+        const TextStyle(fontSize: 10),
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
 }
 
 /// The radar's classes from light to heavy rain, as a small bar of flat

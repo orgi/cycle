@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:cycle/core/models/geo_sample.dart';
 import 'package:cycle/core/weather/open_meteo.dart';
+import 'package:cycle/core/weather/precip_grid.dart';
+import 'package:cycle/core/weather/precip_type.dart';
 import 'package:cycle/features/dashboard/application/app_foreground_providers.dart';
 import 'package:cycle/features/map/application/map_providers.dart';
 import 'package:cycle/features/weather/application/weather_providers.dart';
@@ -30,6 +32,13 @@ class FakeWeather implements OpenMeteoClient {
 
   @override
   Uri currentUri(WeatherPoint point) => throw UnimplementedError();
+
+  @override
+  Future<List<PrecipSample>> precipSamples(List<PrecipPoint> points) =>
+      throw UnimplementedError();
+
+  @override
+  Uri precipUri(List<PrecipPoint> points) => throw UnimplementedError();
 }
 
 class _Foreground extends AppForeground {

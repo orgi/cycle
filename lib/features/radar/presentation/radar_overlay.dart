@@ -14,6 +14,9 @@ import 'package:mapsforge_flutter_core/utils.dart';
 
 import '../../../core/radar/radar_frame.dart';
 import '../../../core/radar/radar_raster.dart';
+import '../../../core/weather/precip_grid.dart';
+import '../../settings/application/settings_providers.dart';
+import '../application/precip_providers.dart';
 import '../application/radar_providers.dart';
 
 /// The rain radar over the home map, below the track and location dot.
@@ -23,7 +26,9 @@ import '../application/radar_providers.dart';
 /// the map within that only shifts the image; leaving it, changing the zoom
 /// level, or a new radar picture (or newly loaded tiles) draws it again.
 /// Until a new image is ready the old one stays, scaled to the new zoom, so
-/// the radar doesn't blink while zooming.
+/// the radar doesn't blink while zooming. With the snow on, each picture
+/// tells [PrecipController] which weather-grid points it needs, and is drawn
+/// again when their values come in (stars where it snows).
 class RadarOverlay extends ConsumerStatefulWidget {
   const RadarOverlay({super.key, required this.mapModel});
 
@@ -40,6 +45,10 @@ const int _maxImageSide = 1024;
 class _RadarOverlayState extends ConsumerState<RadarOverlay> {
   _Picture? _picture;
 
+  /// Snow marks on the picture shown (for the GUI test).
+  @visibleForTesting
+  int get markCount => _picture?.marks.count ?? 0;
+
   /// The image being drawn, and the last plan dealt with — drawn, nothing to
   /// draw there, or waiting for its tiles (they arrive as a new frame).
   _Plan? _rendering;
@@ -55,6 +64,8 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
   @override
   Widget build(BuildContext context) {
     final frame = ref.watch(radarControllerProvider.select((s) => s.frame));
+    final snow = ref.watch(settingsProvider.select((s) => s.radarSnow));
+    final precip = snow ? ref.watch(precipControllerProvider) : null;
     if (frame == null) {
       _setPicture(null);
       _settled = null;
@@ -72,7 +83,7 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
               if (position == null || size.isEmpty) {
                 return const SizedBox.shrink();
               }
-              _consider(position, size, frame);
+              _consider(position, size, frame, precip);
               final picture = _picture;
               if (picture == null) return const SizedBox.shrink();
               return TransformWidget(
@@ -93,12 +104,19 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
   }
 
   /// Plans a new image if the shown one doesn't fit [position] any more.
-  void _consider(MapPosition position, Size size, RadarFrame frame) {
+  void _consider(
+    MapPosition position,
+    Size size,
+    RadarFrame frame,
+    PrecipState? precip,
+  ) {
     final view = _viewRect(position, size);
     final current = _rendering ?? _settled;
     if (current != null &&
         identical(current.frame, frame) &&
         current.zoom == position.zoomlevel &&
+        current.precipVersion == precip?.version &&
+        (current.precipVersion == null) == (precip == null) &&
         _contains(current.rect, view)) {
       return;
     }
@@ -106,7 +124,7 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
       _replan = true;
       return;
     }
-    final plan = _Plan.of(frame, position, view);
+    final plan = _Plan.of(frame, position, view, precip);
     _rendering = plan;
     // Not during build: asking for tiles can change the radar's state.
     WidgetsBinding.instance.addPostFrameCallback((_) => _render(plan));
@@ -147,12 +165,22 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
         pixelSize: pixelSize,
         width: width,
         height: height,
+        precip: plan.precip,
       );
-      final rgba = await ref.read(radarRasterizerProvider)(job);
-      final image = await _decode(rgba, width, height);
+      final raster = await ref.read(radarRasterizerProvider)(job);
+      final image = await _decode(raster.rgba, width, height);
       if (!mounted) {
         image.dispose();
         return;
+      }
+      if (plan.precip != null) {
+        // Not during a build: fetching changes the snow's state.
+        final centre = plan.area;
+        ref.read(precipControllerProvider.notifier).want(
+          raster.wanted,
+          latitude: (centre.north + centre.south) / 2,
+          longitude: (centre.west + centre.east) / 2,
+        );
       }
       setState(
         () => _setPicture(
@@ -165,6 +193,7 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
               width * pixelSize,
               height * pixelSize,
             ),
+            _Marks.of(raster),
           ),
         ),
       );
@@ -221,9 +250,16 @@ class _Plan {
     this.mapSize,
     this.area,
     this.metersPerMapPixel,
+    this.precip,
+    this.precipVersion,
   );
 
-  factory _Plan.of(RadarFrame frame, MapPosition position, Rect view) {
+  factory _Plan.of(
+    RadarFrame frame,
+    MapPosition position,
+    Rect view,
+    PrecipState? precip,
+  ) {
     final projection = position.projection;
     final mapSize = projection.longitudeToPixelX(180);
     final rect = Rect.fromCenter(
@@ -238,6 +274,12 @@ class _Plan {
     final lat = projection.pixelYToLatitude(view.center.dy);
     final metersPerMapPixel =
         2 * math.pi * 6378137 * math.cos(lat * math.pi / 180) / mapSize;
+    final step = precipStepFor(
+      south: south,
+      west: west,
+      north: north,
+      east: east,
+    );
     return _Plan(
       frame,
       position.zoomlevel,
@@ -251,6 +293,8 @@ class _Plan {
         metersPerPixel: metersPerMapPixel,
       ),
       metersPerMapPixel,
+      precip?.fieldFor(step),
+      precip?.version,
     );
   }
 
@@ -262,15 +306,65 @@ class _Plan {
   final double mapSize;
   final RadarArea area;
   final double metersPerMapPixel;
+
+  /// The snow shares it's drawn with, and which fetch they're from; null
+  /// with the snow switched off.
+  final PrecipField? precip;
+  final int? precipVersion;
+}
+
+/// Snow marks as line segments (stars: three crossing strokes) and points
+/// (drops between them where it's sleet), in map pixels from the picture's
+/// top-left, ready for [Canvas.drawRawPoints].
+class _Marks {
+  _Marks(this.strokes, this.drops);
+
+  factory _Marks.of(RadarRaster raster) {
+    final m = raster.marks;
+    var stars = 0;
+    for (var i = 2; i < m.length; i += 3) {
+      if (m[i] == kRadarMarkSnow) stars++;
+    }
+    final strokes = Float32List(stars * 12);
+    final drops = Float32List((raster.markCount - stars) * 2);
+    var s = 0, d = 0;
+    for (var i = 0; i + 2 < m.length; i += 3) {
+      final x = m[i], y = m[i + 1];
+      if (m[i + 2] == kRadarMarkSnow) {
+        for (final (dx, dy) in _arms) {
+          strokes[s++] = x - dx;
+          strokes[s++] = y - dy;
+          strokes[s++] = x + dx;
+          strokes[s++] = y + dy;
+        }
+      } else {
+        drops[d++] = x;
+        drops[d++] = y;
+      }
+    }
+    return _Marks(strokes, drops);
+  }
+
+  /// A six-armed star 6.4 px across: three strokes 60° apart.
+  static const _arms = [(0.0, 3.2), (2.77, 1.6), (2.77, -1.6)];
+
+  final Float32List strokes;
+  final Float32List drops;
+
+  bool get isEmpty => strokes.isEmpty && drops.isEmpty;
+  int get count => strokes.length ~/ 12 + drops.length ~/ 2;
 }
 
 class _Picture {
-  _Picture(this.image, this.plan, this.rect);
+  _Picture(this.image, this.plan, this.rect, this.marks);
   final ui.Image image;
   final _Plan plan;
 
   /// Where [image] goes, in map pixels at [plan]'s zoom.
   final Rect rect;
+
+  /// Stars and drops where it snows.
+  final _Marks marks;
 }
 
 class _RadarPainter extends CustomPainter {
@@ -297,7 +391,32 @@ class _RadarPainter extends CustomPainter {
       ),
       Paint()..filterQuality = FilterQuality.medium,
     );
+    final marks = picture.marks;
+    if (marks.isEmpty) return;
+    // White, with a dark edge so they show on the light map styles too.
+    canvas.save();
+    canvas.translate(r.left * f - center.x, r.top * f - center.y);
+    canvas.scale(f);
+    for (final (color, width, dot) in _markPaints) {
+      final paint = Paint()
+        ..color = color
+        ..strokeWidth = width / f
+        ..strokeCap = StrokeCap.round;
+      canvas.drawRawPoints(ui.PointMode.lines, marks.strokes, paint);
+      canvas.drawRawPoints(
+        ui.PointMode.points,
+        marks.drops,
+        paint..strokeWidth = dot / f,
+      );
+    }
+    canvas.restore();
   }
+
+  /// Edge, then fill: colour, stroke width, drop size (screen pixels).
+  static const _markPaints = [
+    (Color(0x59000000), 2.6, 4.6),
+    (Color(0xF2FFFFFF), 1.2, 3.0),
+  ];
 
   @override
   bool shouldRepaint(_RadarPainter old) =>

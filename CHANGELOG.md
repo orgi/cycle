@@ -8,6 +8,17 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-11
+
+### Added
+- Snow on the rain radar, like the DWD app: small white stars where it snows, stars and dots
+  where it's sleet, and snow in its own colours (radar sees snow brighter than rain, so it
+  read 1-2 colours too heavy). Rain or snow comes from Open-Meteo's weather model, only for
+  the ~5 km grid cells where the radar sees precipitation; only those cells' centres are
+  sent. Can be switched off in Settings → Appearance.
+- A tap on the radar's credit opens its legend (the colours in mm/h, snow and sleet) and
+  sources.
+
 ## [0.19.2] - 2026-12-11
 
 ### Changed
@@ -905,7 +916,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.19.2...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/orgi/cycle/compare/v0.19.2...v0.20.0
 [0.19.2]: https://github.com/orgi/cycle/compare/v0.19.1...v0.19.2
 [0.19.1]: https://github.com/orgi/cycle/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/orgi/cycle/compare/v0.18.0...v0.19.0

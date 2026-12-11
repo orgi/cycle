@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../weather/precip_grid.dart';
 import 'laea_projection.dart';
 import 'radar_frame.dart';
 import 'radar_palette.dart';
@@ -26,6 +27,7 @@ class RadarRasterJob {
     required this.pixelSize,
     required this.width,
     required this.height,
+    this.precip,
   });
 
   /// The radar's grid at the chosen level.
@@ -54,6 +56,10 @@ class RadarRasterJob {
   final int width;
   final int height;
 
+  /// How much of the precipitation is snow, or null to draw everything as
+  /// rain with no marks (the snow is switched off).
+  final PrecipField? precip;
+
   /// The job for [frame]'s tiles at [level].
   factory RadarRasterJob.of(
     RadarFrame frame,
@@ -64,6 +70,7 @@ class RadarRasterJob {
     required double pixelSize,
     required int width,
     required int height,
+    PrecipField? precip,
   }) {
     final image = frame.image;
     final l = image.levels[level];
@@ -88,11 +95,34 @@ class RadarRasterJob {
       pixelSize: pixelSize,
       width: width,
       height: height,
+      precip: precip,
     );
   }
 }
 
-/// Draws [job] into premultiplied RGBA bytes (`width × height × 4`).
+/// A drawn radar picture.
+class RadarRaster {
+  RadarRaster(this.rgba, this.marks, this.wanted);
+
+  /// Premultiplied RGBA bytes (`width × height × 4`).
+  final Uint8List rgba;
+
+  /// Where snow falls: three numbers a mark — x and y in map pixels from the
+  /// picture's top-left corner, and the kind ([kRadarMarkSnow] or
+  /// [kRadarMarkDrop], the drops between stars where it's mixed).
+  final Float32List marks;
+
+  /// The grid points ([PrecipPoint.key]) whose snow share matters here:
+  /// those around places where it rains or snows (empty without
+  /// [RadarRasterJob.precip]).
+  final Int32List wanted;
+
+  int get markCount => marks.length ~/ 3;
+}
+
+const int kRadarMarkSnow = 1, kRadarMarkDrop = 2;
+
+/// Draws [job]: the picture, and where snow falls ([RadarRaster]).
 ///
 /// Like the DWD app's map: flat class colours ([kRadarClasses]) with sharp
 /// edges, over a rain field smoothed across a few km, so the bands follow
@@ -115,18 +145,30 @@ class RadarRasterJob {
 /// blurred); classes over a Catmull-Rom field still showed every 1 km
 /// pixel's blob. The rider chose this from renders beside the DWD app.
 ///
+/// Snow ([RadarRasterJob.precip]): radar sees snow brighter than rain for
+/// the same water, so where it snows the rate is read as snowfall
+/// (Z = 2000 S², Gunn-Marshall, melted mm/h) — 1-2 classes lower, as on
+/// DWD's map — blended by the snow share, which runs smoothly between the
+/// weather grid's points. Stars mark snow and stars with drops sleet, on a
+/// jittered grid fixed to the map, so they stay put when the map moves.
+///
 /// Projecting each pixel exactly (Mercator → latitude/longitude → Lambert)
 /// would be ~1 µs a pixel; the projection is smooth, so it's done exactly
 /// on a grid every [_step] pixels and interpolated in between — off by far
-/// less than a radar pixel.
-Uint8List rasterizeRadar(RadarRasterJob job) {
+/// less than a radar pixel. The snow share is computed on the same grid.
+RadarRaster rasterizeRadar(RadarRasterJob job) {
   final w = job.width, h = job.height;
   final out = Uint8List(w * h * 4);
-  if (w <= 0 || h <= 0 || job.tiles.isEmpty) return out;
+  final none = RadarRaster(out, Float32List(0), Int32List(0));
+  if (w <= 0 || h <= 0 || job.tiles.isEmpty) return none;
 
   final nx = (w + _step - 1) ~/ _step + 1;
   final ny = (h + _step - 1) ~/ _step + 1;
   final cols = Float64List(nx * ny), rows = Float64List(nx * ny);
+  final precip = job.precip;
+  final shares = Float64List(nx * ny);
+  final lats = Float64List(nx * ny), lons = Float64List(nx * ny);
+  var anySnow = false;
   var minCol = double.infinity, maxCol = double.negativeInfinity;
   var minRow = double.infinity, maxRow = double.negativeInfinity;
   for (var j = 0; j < ny; j++) {
@@ -141,6 +183,13 @@ Uint8List rasterizeRadar(RadarRasterJob job) {
       final row = (job.originY - y) / job.pixelSizeY;
       cols[j * nx + i] = col;
       rows[j * nx + i] = row;
+      lats[j * nx + i] = lat;
+      lons[j * nx + i] = lon;
+      if (precip != null) {
+        final f = precip.shareAt(lat, lon);
+        shares[j * nx + i] = f;
+        if (f > 0) anySnow = true;
+      }
       if (col < minCol) minCol = col;
       if (col > maxCol) maxCol = col;
       if (row < minRow) minRow = row;
@@ -159,7 +208,7 @@ Uint8List rasterizeRadar(RadarRasterJob job) {
   final r0 = math.max(-before, (minRow - 0.5).floor() - before);
   final c1 = math.min(gw - 1 + after, (maxCol - 0.5).floor() + after);
   final r1 = math.min(gh - 1 + after, (maxRow - 0.5).floor() + after);
-  if (c1 < c0 || r1 < r0) return out;
+  if (c1 < c0 || r1 < r0) return none;
   final ww = c1 - c0 + 1, wh = r1 - r0 + 1, n = ww * wh;
   // Per radar pixel: what it is (0 = nothing loaded), and its rain rate
   // (sum) and 1 (weight) if covered.
@@ -276,7 +325,11 @@ Uint8List rasterizeRadar(RadarRasterJob job) {
   final colours = radarClassRgba();
   final bounds = Float64List.fromList([for (final (r, _) in kRadarClasses) r]);
   final grey = radarRgbaTable().sublist(kRadarNoData * 4, kRadarNoData * 4 + 4);
+  // Grid points where it rains (before reading snow as snow, so a light
+  // snow that ends up below the threshold still keeps its values fresh).
+  final wetSample = Uint8List(nx * ny);
   var col = 0.0, colStep = 0.0, row = 0.0, rowStep = 0.0;
+  var share = 0.0, shareStep = 0.0;
   for (var py = 0; py < h; py++) {
     final j = py ~/ _step;
     final gy = (py - j * _step) / _step;
@@ -290,9 +343,16 @@ Uint8List rasterizeRadar(RadarRasterJob job) {
         row = rows[a] * (1 - gy) + rows[c] * gy;
         rowStep =
             ((rows[b] - rows[a]) * (1 - gy) + (rows[d] - rows[c]) * gy) / _step;
+        if (anySnow) {
+          share = shares[a] * (1 - gy) + shares[c] * gy;
+          shareStep = ((shares[b] - shares[a]) * (1 - gy) +
+                  (shares[d] - shares[c]) * gy) /
+              _step;
+        }
       } else {
         col += colStep;
         row += rowStep;
+        share += shareStep;
       }
       if (col < 0 || row < 0 || col >= gw || row >= gh) continue;
       // The four radar pixels whose centres surround this point (> 0, so
@@ -369,6 +429,15 @@ Uint8List rasterizeRadar(RadarRasterJob job) {
             total;
       }
       if (mmh < kRadarMinRate) continue;
+      if (px % _step == 0 && py % _step == 0) {
+        wetSample[(py ~/ _step) * nx + px ~/ _step] = 1;
+      }
+      if (anySnow && share > 0) {
+        // Snowfall from the reflectivity rain would have: Z = 200 R^1.6 =
+        // 2000 S², so S = √0.1 · R^0.8.
+        mmh = (1 - share) * mmh + share * _snowOfRain * math.pow(mmh, 0.8);
+        if (mmh < kRadarMinRate) continue;
+      }
       var k = 0;
       while (k + 1 < bounds.length && mmh >= bounds[k + 1]) {
         k++;
@@ -380,7 +449,87 @@ Uint8List rasterizeRadar(RadarRasterJob job) {
       out[o + 3] = colours[k + 3];
     }
   }
-  return out;
+  if (precip == null) return none;
+
+  // The grid points around each place it rains: the ones its snow share is
+  // blended from.
+  final wanted = <int>{};
+  for (var j = 0; j < ny; j++) {
+    for (var i = 0; i < nx; i++) {
+      if (wetSample[j * nx + i] == 0) continue;
+      for (final p in precipPointsAround(
+        lats[j * nx + i],
+        lons[j * nx + i],
+        precip.step,
+      )) {
+        wanted.add(p.key);
+      }
+    }
+  }
+
+  // Marks: one place in every _markSpacing-pixel square of the map, jittered
+  // by a hash of the square (so the same place every time it's drawn), kept
+  // where the picture shows rain with enough snow in it.
+  final marks = <double>[];
+  if (anySnow) {
+    final ps = job.pixelSize;
+    final gx0 = (job.left / _markSpacing).floor();
+    final gy0 = (job.top / _markSpacing).floor();
+    final gx1 = ((job.left + w * ps) / _markSpacing).floor();
+    final gy1 = ((job.top + h * ps) / _markSpacing).floor();
+    for (var gy = gy0; gy <= gy1; gy++) {
+      for (var gx = gx0; gx <= gx1; gx++) {
+        final hash = _hash(gx, gy);
+        final mx = (gx + 0.15 + 0.7 * (hash & 0xFFFF) / 0xFFFF) * _markSpacing;
+        final my =
+            (gy + 0.15 + 0.7 * ((hash >> 16) & 0xFFFF) / 0xFFFF) * _markSpacing;
+        final fx = (mx - job.left) / ps, fy = (my - job.top) / ps;
+        final px = fx.floor(), py = fy.floor();
+        if (px < 0 || py < 0 || px >= w || py >= h) continue;
+        if (out[(py * w + px) * 4 + 3] != kRadarAlpha) continue; // no rain
+        // The snow share there, from the grid it was computed on.
+        final u = fx / _step, v = fy / _step;
+        final i = u.floor(), j = v.floor(), tu = u - i, tv = v - j;
+        final a = j * nx + i;
+        final f = (shares[a] * (1 - tu) + shares[a + 1] * tu) * (1 - tv) +
+            (shares[a + nx] * (1 - tu) + shares[a + nx + 1] * tu) * tv;
+        final int kind;
+        if (f >= 0.75) {
+          kind = kRadarMarkSnow;
+        } else if (f >= 0.25) {
+          kind = (hash >> 9) & 1 == 0 ? kRadarMarkSnow : kRadarMarkDrop;
+        } else {
+          continue;
+        }
+        marks
+          ..add(mx - job.left)
+          ..add(my - job.top)
+          ..add(kind.toDouble());
+      }
+    }
+  }
+  return RadarRaster(
+    out,
+    Float32List.fromList(marks),
+    Int32List.fromList(wanted.toList()),
+  );
+}
+
+/// Snowfall per rain rate^0.8 for the same reflectivity: √(200 / 2000).
+final double _snowOfRain = math.sqrt(0.1);
+
+/// One snow mark in every square this many map pixels wide (≈ logical
+/// pixels), like the stars on DWD's map.
+const double _markSpacing = 14;
+
+/// A well-mixed 32-bit hash of a square's position.
+int _hash(int x, int y) {
+  var h = (x * 0x27D4EB2D) ^ (y * 0x165667B1);
+  h = (h ^ (h >> 15)) & 0xFFFFFFFF;
+  h = (h * 0x2C1B3C6D) & 0xFFFFFFFF;
+  h = (h ^ (h >> 12)) & 0xFFFFFFFF;
+  h = (h * 0x297A2D39) & 0xFFFFFFFF;
+  return (h ^ (h >> 15)) & 0xFFFFFFFF;
 }
 
 const int _kindNoData = 1, _kindCovered = 2;

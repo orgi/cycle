@@ -621,7 +621,8 @@ Store-readiness work so far: Komoot upload removed (unofficial API), iOS volume 
 (guideline 2.5.9), Elements map themes replaced by mapsforge's LGPL ones (licence). Still open
 (see the store-launch plan): open-source licences screen, OpenAndroMaps permission for in-app downloads, a store build
 without `MANAGE_EXTERNAL_STORAGE`, privacy policy (it must name what leaves the phone: the radar's
-512 km tiles from EUMETNET, the TEMP tile's ~2 km position + height to Open-Meteo).
+512 km tiles from EUMETNET, the TEMP tile's ~2 km position + height to Open-Meteo, the radar
+snow's grid-cell centres (≥ 0.05°, where the radar sees rain in the area shown) to Open-Meteo).
 **Licence: GPL-3.0-or-later** (`LICENSE` is the verbatim FSF text, so GitHub detects it; keep
 it that way) **plus one GPL §7 additional permission in `NOTICE.md`**: app-store
 distribution (the App Store's terms add restrictions the GPL forbids; allowed as long as the
@@ -1457,13 +1458,19 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     then at frame time + 10 min (the next frame's), retrying every 2 min when the server is
     unreachable or has nothing. A picture older than 45 min is dropped (rain moves); older
     than 15 min shows its age in amber. A failed tile isn't retried for 30 s (the overlay
-    asks on every map move). Your position never goes out — only which 512 km tile.
+    asks on every map move). Your position never goes out — only which 512 km tile (the
+    snow below sends grid-cell centres of the area shown).
   * **Credit (CC BY):** `RadarCredit` on the OSM credit's line, to its left (the line is
     now a `Row`): colour scale, picture time or why there's none ("Radar …", "Radar
     offline", "No radar data"), then "· © EUMETNET" as its own `Text` — on a narrow phone
     only the status is ellipsised, never the credit (the 320 dp emulator cut it to
-    "© EU…" while it was one string); tap = licence. About has `radarCreditTile` (source, licence, "reprojected and
-    recoloured"). NOTICE.md lists it. `test/fixtures/opera/` holds the first 30 KB of a real
+    "© EU…" while it was one string). Since 0.20.0 the credits sit in a `FittedBox`
+    capped at the line's width (smaller type rather than cut) and the scale is left out
+    when the measured credits (`_creditWidth`) leave no room — `Flex.clipBehavior` doesn't
+    stop the debug overflow error, so clipping wasn't enough. A tap opens
+    `RadarInfoSheet` (`radar_info_sheet.dart`: legend of the classes, the snow marks, what's
+    sent, both sources with their links). About has `radarCreditTile` (source, licence,
+    "reprojected and recoloured"). NOTICE.md lists it. `test/fixtures/opera/` holds the first 30 KB of a real
     frame (header + the 16 km overview) with its CC BY note.
   * Tests: unit (`laea_projection_test`, `cloud_geotiff_test` — real fixture + synthetic
     COGs from `test/support/test_cog.dart`, `radar_palette_test`, `radar_frame_test`,
@@ -1473,6 +1480,54 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     `settings_screen_test`), GUI `integration_test/radar_test.dart` (layers menu → a
     synthetic OPERA frame with rain over Monaco, served through the real source, is drawn;
     off again). `map_test` now opens Manage maps through the layers menu.
+  * **Snow: stars and snow's own colours** (0.20.0; `lib/core/weather/precip_type.dart`,
+    `precip_grid.dart` pure + unit-tested, `PrecipController` in
+    `features/radar/application/precip_providers.dart`; switch `AppSettings.radarSnow`, on
+    by default, Settings → Appearance under the radar switch). The rider wanted to see rain
+    vs snow "rather for the area around where I probably will go", stars like the DWD app.
+    * **Grid:** points every 0.05° (`PrecipPoint`, named by finest-grid indices so a value
+      fetched zoomed in is reused zoomed out), every 2^k of them for big areas
+      (`precipStepFor`: ≤ 64 points in the picture, ~16 on screen). The snow share (rain 0,
+      sleet ½, snow 1) is blended bilinearly between points **over those with a value**
+      (`PrecipField.shareAt`) — smooth, so colours and stars fade instead of following
+      grid lines.
+    * **Type** (`classifyPrecip`): Open-Meteo `current=temperature_2m,dew_point_2m,rain,
+      showers,snowfall,weather_code` (6 variables: one call each; > 10 count more). The
+      model's own split where it has precipitation (snow / rain / both = mixed; freezing
+      rain or drizzle, WMO 56/57/66/67 = mixed); model dry but radar wet → wet-bulb
+      (one-third rule): ≤ 0.5 °C snow, ≤ 1.5 °C mixed. Not `snowfall_height`: 470 m in
+      Innsbruck (584 m) while it rained at 4 °C.
+    * **Drawing** (`rasterizeRadar` with `RadarRasterJob.precip`, returns `RadarRaster`):
+      the share is computed on the 16 px projection grid and stepped per pixel; the
+      averaged rain rate R becomes (1-f)·R + f·√0.1·R^0.8 (Z = 200 R^1.6 = 2000 S²,
+      Gunn-Marshall) — converting after averaging, not per radar pixel, is an
+      approximation that keeps it to one field. Marks: one per 14 map-px square at a
+      hash-jittered spot (`_hash` of the square, so they're fixed to the map), kept on rain
+      pixels with f ≥ 0.75 (star) or 0.25-0.75 (star or drop by hash); drawn by the
+      overlay's painter with `drawRawPoints` (strokes for six-armed stars, round points for
+      drops), white over a dark edge. The raster also returns `wanted`: the grid points
+      around every 16 px sample where the (unconverted) rate ≥ 0.1 mm/h.
+    * **Fetching:** the overlay calls `want(wanted)` after each picture; the controller
+      asks only for points without a value from the last 15 min, nearest the map's middle
+      first, ≤ 36 a request, ≤ 1000 points an hour (Open-Meteo doesn't document whether a
+      multi-location request counts once or per location — budgeted as per location; free
+      limits 600/min, 5000/h, 10000/day per IP), only with radar + snow on and the app in
+      the foreground, values kept 1 h, a failure waits 2 min; switching off forgets them.
+      Each fetch bumps `PrecipState.version`, which is part of the overlay's plan → the
+      picture is drawn again with the values (first drawn as rain).
+    * **Credit:** " · Open-Meteo" on the radar's line while values are in use (CC BY asks
+      for it next to the data); the sheet links open-meteo.com and the licence. About's
+      Open-Meteo tile mentions the radar; NOTICE.md's row too.
+    * Tests: unit (`precip_type_test`, `precip_grid_test`, the multi-point request and a
+      real two-point answer in `open_meteo_test` — `test/fixtures/open_meteo/`,
+      `precip_controller_test` — fake clock: cache, nearest first/batches, retry, budget,
+      off/background; the snow group in `radar_raster_test` — snowfall scale, a star a
+      square, stars only on rain with enough snow, fixed to the map, wanted points;
+      mutation-checked), widget (`radar_info_sheet_test`, credit incl. a narrow line with
+      both credits, the switch in `settings_screen_test`), GUI `radar_test` (an Open-Meteo
+      answer with snow through the real client: only 0.05° points sent, stars drawn, the
+      credit, the sheet). The look was compared offline on the rider's Holzkirchen
+      snowfall (colours then matched DWD's); not yet seen on a phone.
 
 * **TEMP tile — current temperature** (0.19.0; `lib/core/weather/open_meteo.dart` pure +
   unit-tested, `lib/features/weather/`). `HomeTile.temperature` (id `temp`), added like any

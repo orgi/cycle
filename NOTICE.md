@@ -40,4 +40,4 @@ package's full licence text ships with its source (see `pubspec.lock` for the ex
 | Other Dart/Flutter packages | MIT, BSD-2/3-Clause, Apache-2.0 | |
 | OpenStreetMap map data (bundled Monaco demo map, downloaded maps) | ODbL 1.0 | © OpenStreetMap contributors. |
 | Rain radar (OPERA radar composite, downloaded while the radar is on; a piece of one frame is a test fixture) | CC BY 4.0 | © EUMETNET. Reprojected and recoloured by Radl. |
-| Temperature for the TEMP tile (Open-Meteo forecast API, downloaded while the tile is shown) | CC BY 4.0 | Weather data by Open-Meteo.com. Free for non-commercial apps (no subscriptions or ads). |
+| Temperature for the TEMP tile, and rain or snow for the rain radar's snow (Open-Meteo forecast API, downloaded while the tile is shown / while the radar is on) | CC BY 4.0 | Weather data by Open-Meteo.com. Free for non-commercial apps (no subscriptions or ads). |

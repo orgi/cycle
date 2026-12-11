@@ -6,6 +6,7 @@ import 'package:cycle/core/radar/cloud_geotiff.dart';
 import 'package:cycle/core/radar/radar_frame.dart';
 import 'package:cycle/core/radar/radar_palette.dart';
 import 'package:cycle/core/radar/radar_raster.dart';
+import 'package:cycle/core/weather/precip_grid.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -64,6 +65,8 @@ void main() {
       width: side,
       height: side);
 
+  Uint8List draw(RadarRasterJob j) => rasterizeRadar(j).rgba;
+
   List<int> rgba(Uint8List out, int x, int y) =>
       out.sublist((y * side + x) * 4, (y * side + x) * 4 + 4);
 
@@ -75,7 +78,7 @@ void main() {
   }
 
   test('rain over Munich is drawn over Munich', () {
-    final out = rasterizeRadar(job(frame));
+    final out = draw(job(frame));
     expect(out, hasLength(side * side * 4));
     expect(rgba(out, side ~/ 2, side ~/ 2), colourOf(radarLevelOf(40)));
     // ~10 km east: no echo, transparent.
@@ -118,7 +121,7 @@ void main() {
     // (±3.6 %), so points that close to a class edge are skipped.
     double field(double col, double row) =>
         5 + (col - 2067) * 0.2 + (row - 2861) * 0.1;
-    final out = rasterizeRadar(
+    final out = draw(
       job(frameOf((c, r) => radarLevelOf(
           radarDbzOfRate(field(c.toDouble(), r.toDouble()))))),
     );
@@ -146,7 +149,7 @@ void main() {
     // one class (1-2 mm/h) all over. The B-spline alone ripples ±11 %
     // round the mean, across the 2 mm/h edge — a 1 km grid of dots.
     final wet = radarLevelOf(radarDbzOfRate(3.8));
-    final out = rasterizeRadar(
+    final out = draw(
       job(frameOf((c, r) => (c + r).isEven ? wet : kRadarNoEcho)),
     );
     final k = radarClassOfRate(1.9) * 4;
@@ -164,7 +167,7 @@ void main() {
       // Rain from column 2067 on; drawn at 64 m a picture pixel.
       const fine = 2.5;
       final left0 = mercX(11.58) - side / 2 * fine;
-      final out = rasterizeRadar(
+      final out = draw(
         RadarRasterJob.of(
           frameOf((c, r) => c >= 2067 ? radarLevelOf(dbz) : kRadarNoEcho),
           0,
@@ -215,7 +218,7 @@ void main() {
     final wet = (c0.floor(), r0.floor());
     final left0 = mercX(11.58) - side / 2 * fine;
     final top0 = mercY(48.14) - side / 2 * fine;
-    final out = rasterizeRadar(
+    final out = draw(
       RadarRasterJob.of(
         frameOf((c, r) => (c, r) == wet ? radarLevelOf(30) : kRadarNoEcho),
         0,
@@ -257,7 +260,7 @@ void main() {
     // Rain over the whole tile, whose western edge is column 2048; the tile
     // west of it isn't loaded.
     final left0 = left - 600;
-    final out = rasterizeRadar(
+    final out = draw(
       RadarRasterJob.of(
         frameOf((c, r) => radarLevelOf(40)),
         0,
@@ -292,12 +295,140 @@ void main() {
 
   test('a tile not loaded draws nothing', () {
     final empty = RadarFrame(time: frame.time, image: opera);
-    expect(rasterizeRadar(job(empty)).every((b) => b == 0), isTrue);
+    expect(draw(job(empty)).every((b) => b == 0), isTrue);
   });
 
   test('the job only carries the chosen level', () {
     final mixed = frame.withTiles({const RadarTileKey(1, 0): Uint8List(4)});
     expect(job(mixed).tiles.keys, [munichTile]);
     expect(job(mixed).pixelSizeX, 1000);
+  });
+
+  group('snow', () {
+    // Grid points round Munich (48.14, 11.58) with [share] west of
+    // [west] (finest-grid longitude index), [mid] up to [east], 0 beyond.
+    PrecipField field(double Function(int lonIndex) share) => PrecipField(1, {
+      for (var i = 940; i < 990; i++)
+        for (var j = 210; j < 260; j++) PrecipPoint(i, j).key: share(j),
+    });
+    final everywhere = field((_) => 1);
+    final uniform = frameOf((c, r) => radarLevelOf(30)); // 2.7 mm/h of rain
+
+    List<int> classColour(double mmPerHour) {
+      final k = radarClassOfRate(mmPerHour) * 4;
+      return radarClassRgba().sublist(k, k + 4);
+    }
+
+    RadarRasterJob jobWith(RadarFrame f, PrecipField? precip,
+            {double? left0, double size = pixelSize}) =>
+        RadarRasterJob.of(f, 0,
+            mapSize: mapSize,
+            left: left0 ?? left,
+            top: top,
+            pixelSize: size,
+            width: side,
+            height: side,
+            precip: precip);
+
+    (double, double) latLonOf(RadarRasterJob j, double x, double y) {
+      final mx = j.left + x, my = j.top + y;
+      final lat = 90 -
+          360 / math.pi * math.atan(math.exp(-(0.5 - my / mapSize) * 2 * math.pi));
+      return (lat, mx / mapSize * 360 - 180);
+    }
+
+    test('where it snows, the reflectivity is read as snowfall', () {
+      // 30 dBZ is 2.7 mm/h of rain (2-3 mm/h) but 0.7 mm/h of snow's
+      // water (Z = 2000 S²: 0.4-1 mm/h) — the class DWD's map shows.
+      final rain = rasterizeRadar(jobWith(uniform, null));
+      final snow = rasterizeRadar(jobWith(uniform, everywhere));
+      final half = rasterizeRadar(jobWith(uniform, field((_) => 0.5)));
+      final none = rasterizeRadar(jobWith(uniform, const PrecipField.empty(1)));
+      const c = side ~/ 2;
+      expect(rgba(rain.rgba, c, c), classColour(2.7));
+      expect(rgba(none.rgba, c, c), classColour(2.7));
+      expect(rgba(snow.rgba, c, c), classColour(0.7));
+      // Half snow, half rain: (2.7 + 0.7) / 2.
+      expect(rgba(half.rgba, c, c), classColour(1.7));
+      // Snow off: no marks and nothing to ask for.
+      expect(rain.markCount, 0);
+      expect(rain.wanted, isEmpty);
+      // No values yet: drawn as rain, no marks, but it asks for them.
+      expect(none.markCount, 0);
+      expect(none.wanted, isNotEmpty);
+    });
+
+    test('a star in every 14 px square where it snows', () {
+      final out = rasterizeRadar(jobWith(uniform, everywhere));
+      final squares = (side * pixelSize / 14) * (side * pixelSize / 14);
+      expect(out.markCount, inInclusiveRange(squares * 0.95, squares * 1.05));
+      for (var i = 2; i < out.marks.length; i += 3) {
+        expect(out.marks[i], kRadarMarkSnow);
+      }
+    });
+
+    test('stars only where it rains, and where enough of it is snow', () {
+      // Snow west of 11.50 E, half from 11.50 to 11.65, rain east of it.
+      final precip = field((j) => j <= 230 ? 1 : (j <= 233 ? 0.5 : 0));
+      final j = jobWith(frameOf(synthetic), precip);
+      final out = rasterizeRadar(j);
+      expect(out.markCount, greaterThan(0));
+      for (var i = 0; i < out.marks.length; i += 3) {
+        final x = out.marks[i], y = out.marks[i + 1];
+        // On a rain pixel.
+        final px = (x / pixelSize).floor(), py = (y / pixelSize).floor();
+        expect(rgba(out.rgba, px, py)[3], kRadarAlpha, reason: 'mark $i');
+        final (lat, lon) = latLonOf(j, x, y);
+        expect(precip.shareAt(lat, lon), greaterThan(0.2), reason: '$lon');
+      }
+
+      // Snow everywhere it rains: only stars; mixed: stars and drops.
+      final mixed = rasterizeRadar(jobWith(uniform, field((_) => 0.5)));
+      final kinds = {for (var i = 2; i < mixed.marks.length; i += 3) mixed.marks[i]};
+      expect(kinds, {kRadarMarkSnow.toDouble(), kRadarMarkDrop.toDouble()});
+      expect(rasterizeRadar(jobWith(uniform, field((_) => 0))).markCount, 0);
+    });
+
+    test('the stars stay put when the map moves', () {
+      final a = jobWith(uniform, everywhere);
+      final b = jobWith(uniform, everywhere, left0: left + 100.5);
+      Set<String> at(RadarRasterJob j) {
+        final out = rasterizeRadar(j);
+        return {
+          for (var i = 0; i < out.marks.length; i += 3)
+            // Absolute map pixels, where both pictures overlap.
+            if (j.left + out.marks[i] > left + 110 &&
+                j.left + out.marks[i] < left + side * pixelSize - 10)
+              '${(j.left + out.marks[i]).toStringAsFixed(2)},'
+                  '${(j.top + out.marks[i + 1]).toStringAsFixed(2)}',
+        };
+      }
+
+      final sa = at(a), sb = at(b);
+      expect(sa, isNotEmpty);
+      expect(sa, sb);
+    });
+
+    test('it asks for the grid points round the rain, and only those', () {
+      // Rain within 3 km of Munich's radar pixel, none elsewhere.
+      final out = rasterizeRadar(
+        jobWith(frameOf((c, r) =>
+            (c - 2067).abs() <= 3 && (r - 2861).abs() <= 3
+                ? radarLevelOf(40)
+                : kRadarNoEcho), const PrecipField.empty(1)),
+      );
+      // The averaged rain reaches ~15 km across: the points round it.
+      expect(out.wanted, isNotEmpty);
+      expect(out.wanted.length, lessThanOrEqualTo(30));
+      for (final key in out.wanted) {
+        final p = PrecipPoint.ofKey(key);
+        expect((p.latitude - 48.14).abs(), lessThan(0.12), reason: '$p');
+        expect((p.longitude - 11.58).abs(), lessThan(0.15), reason: '$p');
+      }
+      // Dry: nothing to ask for.
+      final dry = rasterizeRadar(jobWith(
+          frameOf((c, r) => kRadarNoEcho), const PrecipField.empty(1)));
+      expect(dry.wanted, isEmpty);
+    });
   });
 }

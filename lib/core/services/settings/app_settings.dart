@@ -75,6 +75,7 @@ class AppSettings {
     this.continueRideWithinMinutes = 30,
     this.placesEnabled = true,
     this.radarOverlay = false,
+    this.radarSnow = true,
     this.legacyBikeSettings,
   });
 
@@ -147,6 +148,12 @@ class AppSettings {
   /// app is open.
   final bool radarOverlay;
 
+  /// Whether the rain radar shows where it snows (stars, and snow's own
+  /// colour scale), from Open-Meteo's weather for the ~5 km grid cells where
+  /// the radar sees precipitation. On by default; only matters with
+  /// [radarOverlay] on.
+  final bool radarSnow;
+
   /// [continueRideWithinMinutes] as a duration, or null when off.
   Duration? get continueRideWindow => continueRideWithinMinutes > 0
       ? Duration(minutes: continueRideWithinMinutes)
@@ -175,6 +182,7 @@ class AppSettings {
     int? continueRideWithinMinutes,
     bool? placesEnabled,
     bool? radarOverlay,
+    bool? radarSnow,
   }) =>
       AppSettings(
         units: units ?? this.units,
@@ -197,6 +205,7 @@ class AppSettings {
             continueRideWithinMinutes ?? this.continueRideWithinMinutes,
         placesEnabled: placesEnabled ?? this.placesEnabled,
         radarOverlay: radarOverlay ?? this.radarOverlay,
+        radarSnow: radarSnow ?? this.radarSnow,
         legacyBikeSettings: legacyBikeSettings,
       );
 
@@ -215,6 +224,7 @@ class AppSettings {
         'continue_ride_min': continueRideWithinMinutes,
         'places': placesEnabled,
         'radar_overlay': radarOverlay,
+        'radar_snow': radarSnow,
         ...?legacyBikeSettings?.toJson(),
       };
 
@@ -238,6 +248,7 @@ class AppSettings {
         continueRideWithinMinutes: _minutes(json['continue_ride_min']) ?? 30,
         placesEnabled: json['places'] as bool? ?? true,
         radarOverlay: json['radar_overlay'] as bool? ?? false,
+        radarSnow: json['radar_snow'] as bool? ?? true,
         legacyBikeSettings: _legacyBikeKeys.any(json.containsKey)
             ? BikeSettings.fromJson(json)
             : null,
@@ -270,6 +281,7 @@ class AppSettings {
       other.continueRideWithinMinutes == continueRideWithinMinutes &&
       other.placesEnabled == placesEnabled &&
       other.radarOverlay == radarOverlay &&
+      other.radarSnow == radarSnow &&
       other.legacyBikeSettings == legacyBikeSettings;
 
   @override
@@ -288,5 +300,6 @@ class AppSettings {
       continueRideWithinMinutes,
       placesEnabled,
       radarOverlay,
+      radarSnow,
       legacyBikeSettings);
 }

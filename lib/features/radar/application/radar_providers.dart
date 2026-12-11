@@ -20,7 +20,7 @@ final radarClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
 /// Draws a radar picture off the UI thread. Overridable in tests, where a
 /// plain synchronous call is easier to drive than an isolate.
 final radarRasterizerProvider =
-    Provider<Future<Uint8List> Function(RadarRasterJob)>(
+    Provider<Future<RadarRaster> Function(RadarRasterJob)>(
       (ref) =>
           (job) => Isolate.run(() => rasterizeRadar(job)),
     );

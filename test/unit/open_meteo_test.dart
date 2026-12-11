@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:cycle/core/weather/open_meteo.dart';
+import 'package:cycle/core/weather/precip_grid.dart';
+import 'package:cycle/core/weather/precip_type.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -122,6 +124,77 @@ void main() {
             throwsA(isA<WeatherUnavailable>()),
             reason: body);
       }
+    });
+  });
+
+  group('rain or snow at grid points', () {
+    const points = [PrecipPoint(940, 216), PrecipPoint(945, 228)];
+
+    test('one request for all points: only the points, no height', () {
+      final uri =
+          OpenMeteoClient(client: MockClient((_) async => throw 0))
+              .precipUri(points);
+      expect(uri.queryParameters['latitude'], '47.00,47.25');
+      expect(uri.queryParameters['longitude'], '10.80,11.40');
+      expect(uri.queryParameters['current'],
+          'temperature_2m,dew_point_2m,rain,showers,snowfall,weather_code');
+      expect(uri.queryParameters.containsKey('elevation'), isFalse);
+      // Six variables: one call each (more than 10 count more).
+      expect(uri.queryParameters['current']!.split(','), hasLength(6));
+    });
+
+    test("reads a real answer: a list, one entry per point, in order",
+        () async {
+      final body = File('test/fixtures/open_meteo/precip_two_points.json')
+          .readAsBytesSync();
+      Uri? asked;
+      final client = OpenMeteoClient(
+        client: MockClient((r) async {
+          asked = r.url;
+          return http.Response.bytes(body, 200);
+        }),
+      );
+      final samples = await client.precipSamples(points);
+      expect(asked!.queryParameters['latitude'], '47.00,47.25');
+      expect(samples, hasLength(2));
+      // 3022 m: -14.9 °C, dry; Innsbruck: 0.5 °C, dew point -3.3 °C.
+      expect(samples[0].temperatureC, -14.9);
+      expect(samples[0].weatherCode, 77);
+      expect(samples[1].temperatureC, 0.5);
+      expect(samples[1].dewPointC, -3.3);
+      expect(samples[1].rainMm, 0);
+      expect(samples[1].snowfallCm, 0);
+      // Where the radar sees something: snow at both (wet bulb -0.8 °C).
+      expect(classifyPrecip(samples[1]), PrecipType.snow);
+      expect(await client.precipSamples(const []), isEmpty);
+    });
+
+    test('rain and showers add up; one point answers with an object', () {
+      const one = '{"current_units":{"temperature_2m":"°C","rain":"mm",'
+          '"showers":"mm","snowfall":"cm","dew_point_2m":"°C"},'
+          '"current":{"time":1796990400,"temperature_2m":4.0,'
+          '"dew_point_2m":2.5,"rain":0.1,"showers":0.2,"snowfall":0.0,'
+          '"weather_code":61}}';
+      final s = parsePrecipSamples(one, 1).single;
+      expect(s.rainMm, closeTo(0.3, 1e-9));
+      expect(classifyPrecip(s), PrecipType.rain);
+    });
+
+    test('an answer that does not fit: WeatherUnavailable', () {
+      const entry = '{"current":{"temperature_2m":1,"dew_point_2m":0,'
+          '"rain":0,"showers":0,"snowfall":0}}';
+      expect(() => parsePrecipSamples('[$entry]', 2),
+          throwsA(isA<WeatherUnavailable>()));
+      expect(() => parsePrecipSamples('{"error":true}', 1),
+          throwsA(isA<WeatherUnavailable>()));
+      expect(
+        () => parsePrecipSamples(
+          '[{"current_units":{"snowfall":"inch"},"current":'
+          '{"temperature_2m":1,"dew_point_2m":0,"snowfall":1}}]',
+          1,
+        ),
+        throwsA(isA<WeatherUnavailable>()),
+      );
     });
   });
 }
