@@ -94,16 +94,31 @@ class RadarRasterJob {
 
 /// Draws [job] into premultiplied RGBA bytes (`width × height × 4`).
 ///
-/// Every picture pixel blends the four radar pixels around it, weighted by
-/// how close it is to their centres (bilinear), in dBZ: the rain is a smooth
-/// field instead of 1 km squares, and it ends softly ([radarFadeOf]) between
-/// a pixel with rain and one without ([kRadarNoEchoDbz]). Taking the radar
-/// pixel under each picture pixel (0.18.0) drew the squares. Outside the
-/// coverage is grey where those pixels are the majority; a radar pixel whose
-/// tile isn't loaded doesn't count. The colour comes from [radarRgbaRamp]. Projecting each pixel exactly (Mercator → latitude/longitude → Lambert) would be ~1 µs a
-/// pixel; the projection is smooth, so it's done exactly on a grid every
-/// [_step] pixels and interpolated in between — off by far less than a radar
-/// pixel.
+/// Like the DWD app's map: flat class colours ([kRadarClasses]) with sharp
+/// edges, over a rain field smoothed across a few km, so the bands follow
+/// broad curves rather than the radar's 1 km pixels. The radar pixels'
+/// rain rates (mm/h; no echo is 0) are averaged with a binomial kernel
+/// [_smoothRadius] pixels each way (σ ≈ 1.4 radar pixels), over covered
+/// pixels only — so rain neither fades towards the coverage's edge nor
+/// spills into a tile that isn't loaded — and a cubic B-spline over the
+/// 4 × 4 radar pixels around a picture pixel gives a curve with no kink at
+/// their edges. Averaged in mm/h, not dBZ: a dry pixel lowers its wet
+/// neighbours' rain as it does on the ground, and light rain's band at the
+/// edge is a few km wide, as on DWD's map. Where a picture pixel has no
+/// value for all 16 (a few km from any coverage), the four around it are
+/// blended straight. Outside the coverage is grey where those four are
+/// mostly outside it.
+///
+/// History: 0.18.0 drew the radar pixel under each picture pixel
+/// (squares); 0.19.1 blended the four around in dBZ with a colour gradient
+/// ("smoothed but chunky" — the outlines bent at every pixel's edge — and
+/// blurred); classes over a Catmull-Rom field still showed every 1 km
+/// pixel's blob. The rider chose this from renders beside the DWD app.
+///
+/// Projecting each pixel exactly (Mercator → latitude/longitude → Lambert)
+/// would be ~1 µs a pixel; the projection is smooth, so it's done exactly
+/// on a grid every [_step] pixels and interpolated in between — off by far
+/// less than a radar pixel.
 Uint8List rasterizeRadar(RadarRasterJob job) {
   final w = job.width, h = job.height;
   final out = Uint8List(w * h * 4);
@@ -133,51 +148,134 @@ Uint8List rasterizeRadar(RadarRasterJob job) {
     }
   }
 
-  // The radar pixels the picture can touch, unpacked once into a window:
-  // zoomed in, one radar pixel is read by thousands of picture pixels. The
-  // interpolated positions stay within the grid points' range, and a
-  // picture pixel reads the radar pixels around (position - 0.5); one more
-  // on each side covers rounding in the interpolation.
+  // The radar pixels the picture can touch, unpacked once into a window
+  // (zoomed in, one radar pixel is read by thousands of picture pixels). A
+  // picture pixel reads the 4 × 4 around (position - 0.5), each of those is
+  // averaged over _smoothRadius more each way, and one more on each side
+  // covers rounding in the interpolation.
+  const before = 2 + _smoothRadius, after = 3 + _smoothRadius;
   final gw = job.gridWidth, gh = job.gridHeight;
-  final c0 = math.max(-1, (minCol - 0.5).floor() - 1);
-  final r0 = math.max(-1, (minRow - 0.5).floor() - 1);
-  final c1 = math.min(gw, (maxCol - 0.5).floor() + 2);
-  final r1 = math.min(gh, (maxRow - 0.5).floor() + 2);
+  final c0 = math.max(-before, (minCol - 0.5).floor() - before);
+  final r0 = math.max(-before, (minRow - 0.5).floor() - before);
+  final c1 = math.min(gw - 1 + after, (maxCol - 0.5).floor() + after);
+  final r1 = math.min(gh - 1 + after, (maxRow - 0.5).floor() + after);
   if (c1 < c0 || r1 < r0) return out;
-  final ww = c1 - c0 + 1, wh = r1 - r0 + 1;
-  // Per radar pixel: what it is (_kind*), and four numbers a picture pixel
-  // sums weighted — 1 if it counts at all, 1 if outside the coverage, 1 if
-  // covered, and its dBZ if covered (kRadarNoEchoDbz for no echo).
-  final kinds = Uint8List(ww * wh);
-  final cells = Float64List(ww * wh * 4);
+  final ww = c1 - c0 + 1, wh = r1 - r0 + 1, n = ww * wh;
+  // Per radar pixel: what it is (0 = nothing loaded), and its rain rate
+  // (sum) and 1 (weight) if covered.
+  final kinds = Uint8List(n);
+  var sum = Float32List(n), weight = Float32List(n);
+  final rateOf = Float32List(256);
+  for (var level = 0; level < 256; level++) {
+    if (level != kRadarNoEcho && level != kRadarNoData) {
+      rateOf[level] = radarRateOfDbz(dbzOfLevel(level));
+    }
+  }
   final tw = job.tileWidth, th = job.tileHeight;
-  for (var r = r0; r <= r1; r++) {
-    for (var c = c0; c <= c1; c++) {
-      if (c < 0 || r < 0 || c >= gw || r >= gh) continue;
+  for (var r = math.max(0, r0); r <= math.min(gh - 1, r1); r++) {
+    for (var c = math.max(0, c0); c <= math.min(gw - 1, c1); c++) {
       final tile = job.tiles[(r ~/ th) * job.tilesAcross + c ~/ tw];
       if (tile == null) continue;
       final level = tile[(r % th) * tw + c % tw];
-      final i = (r - r0) * ww + (c - c0), o = i * 4;
-      cells[o] = 1;
+      final i = (r - r0) * ww + (c - c0);
       if (level == kRadarNoData) {
         kinds[i] = _kindNoData;
-        cells[o + 1] = 1;
       } else {
-        cells[o + 2] = 1;
-        if (level == kRadarNoEcho) {
-          kinds[i] = _kindNoEcho;
-          cells[o + 3] = kRadarNoEchoDbz;
-        } else {
-          kinds[i] = _kindEcho;
-          cells[o + 3] = dbzOfLevel(level);
-        }
+        kinds[i] = _kindCovered;
+        weight[i] = 1;
+        sum[i] = rateOf[level];
       }
     }
   }
 
-  final ramp = radarRgbaRamp();
+  // Averaged across, then down: the binomial kernel 1 8 28 56 70 56 28 8 1
+  // (four passes of 1 2 1), which leaves nothing of a pattern alternating
+  // pixel by pixel. Over covered pixels only: their weights are summed
+  // alongside, and the value is the ratio.
+  var sum2 = Float32List(n), weight2 = Float32List(n);
+  for (final (stride, length, lines, lineStride) in [
+    (1, ww, wh, ww),
+    (ww, wh, ww, 1),
+  ]) {
+    final s1 = stride, s2 = 2 * stride, s3 = 3 * stride, s4 = 4 * stride;
+    for (var line = 0; line < lines; line++) {
+      final base = line * lineStride;
+      for (var t = 0; t < length; t++) {
+        final i = base + t * stride;
+        if (t >= _smoothRadius && t < length - _smoothRadius) {
+          // Inside: all nine, unrolled (the kernel is symmetric).
+          sum2[i] = 70 * sum[i] +
+              56 * (sum[i - s1] + sum[i + s1]) +
+              28 * (sum[i - s2] + sum[i + s2]) +
+              8 * (sum[i - s3] + sum[i + s3]) +
+              (sum[i - s4] + sum[i + s4]);
+          weight2[i] = 70 * weight[i] +
+              56 * (weight[i - s1] + weight[i + s1]) +
+              28 * (weight[i - s2] + weight[i + s2]) +
+              8 * (weight[i - s3] + weight[i + s3]) +
+              (weight[i - s4] + weight[i + s4]);
+          continue;
+        }
+        var s = 0.0, wt = 0.0;
+        final k0 = math.max(-_smoothRadius, -t);
+        final k1 = math.min(_smoothRadius, length - 1 - t);
+        for (var k = k0; k <= k1; k++) {
+          final j = i + k * stride;
+          final kw = _kernel[k + _smoothRadius];
+          s += kw * sum[j];
+          wt += kw * weight[j];
+        }
+        sum2[i] = s;
+        weight2[i] = wt;
+      }
+    }
+    (sum, sum2) = (sum2, sum);
+    (weight, weight2) = (weight2, weight);
+  }
+  // The smoothed rate, for every pixel with covered ones near enough —
+  // also just outside the coverage or a loaded tile, so the B-spline runs
+  // up to there without a seam.
+  final rate = sum, has = Uint8List(n), wet = Uint8List(n);
+  for (var i = 0; i < n; i++) {
+    if (weight[i] > 1e-6) {
+      rate[i] = sum[i] / weight[i];
+      has[i] = 1;
+      if (rate[i] >= kRadarMinRate) wet[i] = 1;
+    } else {
+      rate[i] = 0;
+    }
+  }
+
+  // Per 4 × 4 radar pixels around a point (marked at the top-left of the
+  // middle four): all have a value (B-spline), any is wet (else nothing
+  // to draw: the B-spline is a weighted mean). Rows of four first, then
+  // four such rows.
+  final cubic = Uint8List(n), nearRain = Uint8List(n);
+  final allAcross = Uint8List(n), anyAcross = Uint8List(n);
+  for (var r = 0; r < wh; r++) {
+    for (var c = 1; c + 2 < ww; c++) {
+      final i = r * ww + c;
+      allAcross[i] = has[i - 1] & has[i] & has[i + 1] & has[i + 2];
+      anyAcross[i] = wet[i - 1] | wet[i] | wet[i + 1] | wet[i + 2];
+    }
+  }
+  for (var r = 1; r + 2 < wh; r++) {
+    for (var c = 1; c + 2 < ww; c++) {
+      final i = r * ww + c;
+      cubic[i] = allAcross[i - ww] &
+          allAcross[i] &
+          allAcross[i + ww] &
+          allAcross[i + 2 * ww];
+      nearRain[i] = anyAcross[i - ww] |
+          anyAcross[i] |
+          anyAcross[i + ww] |
+          anyAcross[i + 2 * ww];
+    }
+  }
+
+  final colours = radarClassRgba();
+  final bounds = Float64List.fromList([for (final (r, _) in kRadarClasses) r]);
   final grey = radarRgbaTable().sublist(kRadarNoData * 4, kRadarNoData * 4 + 4);
-  final ww4 = ww * 4;
   var col = 0.0, colStep = 0.0, row = 0.0, rowStep = 0.0;
   for (var py = 0; py < h; py++) {
     final j = py ~/ _step;
@@ -197,61 +295,98 @@ Uint8List rasterizeRadar(RadarRasterJob job) {
         row += rowStep;
       }
       if (col < 0 || row < 0 || col >= gw || row >= gh) continue;
-      // The four radar pixels whose centres surround this point (≥ 0, so
+      // The four radar pixels whose centres surround this point (> 0, so
       // truncating is flooring).
       final u = col - 0.5 - c0, v = row - 0.5 - r0;
       final ci = u.toInt(), ri = v.toInt();
       final k00 = ri * ww + ci, k10 = k00 + ww;
-      if ((kinds[k00] | kinds[k00 + 1] | kinds[k10] | kinds[k10 + 1]) &
-              (_kindEcho | _kindNoData) ==
-          0) {
-        continue; // no echo or nothing loaded around: transparent
-      }
+      final around = kinds[k00] | kinds[k00 + 1] | kinds[k10] | kinds[k10 + 1];
+      if (around == 0) continue; // nothing loaded around
+      final near = nearRain[k00] != 0;
+      if (!near && around & _kindNoData == 0) continue; // dry
       final fx = u - ci, fy = v - ri;
       final w00 = (1 - fx) * (1 - fy), w01 = fx * (1 - fy);
       final w10 = (1 - fx) * fy, w11 = fx * fy;
-      final e = k00 * 4, f = e + 4, g = e + ww4, hh = g + 4;
-      final present =
-          w00 * cells[e] + w01 * cells[f] + w10 * cells[g] + w11 * cells[hh];
-      final noData =
-          w00 * cells[e + 1] +
-          w01 * cells[f + 1] +
-          w10 * cells[g + 1] +
-          w11 * cells[hh + 1];
       final o = (py * w + px) * 4;
-      if (noData * 2 >= present) {
-        if (present <= 0) continue;
-        out[o] = grey[0];
-        out[o + 1] = grey[1];
-        out[o + 2] = grey[2];
-        out[o + 3] = grey[3];
-        continue;
+      if (around & _kindNoData != 0) {
+        double share(int kind) =>
+            (kinds[k00] & kind != 0 ? w00 : 0) +
+            (kinds[k00 + 1] & kind != 0 ? w01 : 0) +
+            (kinds[k10] & kind != 0 ? w10 : 0) +
+            (kinds[k10 + 1] & kind != 0 ? w11 : 0);
+        final noData = share(_kindNoData);
+        if (noData * 2 >= noData + share(_kindCovered)) {
+          out[o] = grey[0];
+          out[o + 1] = grey[1];
+          out[o + 2] = grey[2];
+          out[o + 3] = grey[3];
+          continue;
+        }
+        if (!near) continue;
       }
-      final covered =
-          w00 * cells[e + 2] +
-          w01 * cells[f + 2] +
-          w10 * cells[g + 2] +
-          w11 * cells[hh + 2];
-      final sum =
-          w00 * cells[e + 3] +
-          w01 * cells[f + 3] +
-          w10 * cells[g + 3] +
-          w11 * cells[hh + 3];
-      final dbz = sum / covered;
-      if (dbz <= kRadarMinDbz) continue;
-      var t = ((dbz - kRadarMinDbz) * _rampPerDbz + 0.5).toInt();
-      if (t >= kRadarRampLength) t = kRadarRampLength - 1;
-      t *= 4;
-      out[o] = ramp[t];
-      out[o + 1] = ramp[t + 1];
-      out[o + 2] = ramp[t + 2];
-      out[o + 3] = ramp[t + 3];
+      double mmh;
+      if (cubic[k00] != 0) {
+        // The cubic B-spline: a weighted mean of the 4 × 4 (never above
+        // or below them), smooth across the radar pixels' edges.
+        final x2 = fx * fx, x3 = x2 * fx, y2 = fy * fy, y3 = y2 * fy;
+        final mx = 1 - fx, my = 1 - fy;
+        final ax = mx * mx * mx / 6, bx = (3 * x3 - 6 * x2 + 4) / 6;
+        final cx = (3 * (x2 + fx - x3) + 1) / 6, dx = x3 / 6;
+        final ay = my * my * my / 6, by = (3 * y3 - 6 * y2 + 4) / 6;
+        final cy = (3 * (y2 + fy - y3) + 1) / 6, dy = y3 / 6;
+        final s0 = k00 - ww - 1, s1 = s0 + ww, s2 = s1 + ww, s3 = s2 + ww;
+        mmh = ay *
+                (ax * rate[s0] +
+                    bx * rate[s0 + 1] +
+                    cx * rate[s0 + 2] +
+                    dx * rate[s0 + 3]) +
+            by *
+                (ax * rate[s1] +
+                    bx * rate[s1 + 1] +
+                    cx * rate[s1 + 2] +
+                    dx * rate[s1 + 3]) +
+            cy *
+                (ax * rate[s2] +
+                    bx * rate[s2 + 1] +
+                    cx * rate[s2 + 2] +
+                    dx * rate[s2 + 3]) +
+            dy *
+                (ax * rate[s3] +
+                    bx * rate[s3 + 1] +
+                    cx * rate[s3 + 2] +
+                    dx * rate[s3 + 3]);
+      } else {
+        // Far from the coverage or a loaded tile: the four around, blended
+        // straight over those with a value.
+        final h00 = w00 * has[k00], h01 = w01 * has[k00 + 1];
+        final h10 = w10 * has[k10], h11 = w11 * has[k10 + 1];
+        final total = h00 + h01 + h10 + h11;
+        if (total <= 0) continue;
+        mmh = (h00 * rate[k00] +
+                h01 * rate[k00 + 1] +
+                h10 * rate[k10] +
+                h11 * rate[k10 + 1]) /
+            total;
+      }
+      if (mmh < kRadarMinRate) continue;
+      var k = 0;
+      while (k + 1 < bounds.length && mmh >= bounds[k + 1]) {
+        k++;
+      }
+      k *= 4;
+      out[o] = colours[k];
+      out[o + 1] = colours[k + 1];
+      out[o + 2] = colours[k + 2];
+      out[o + 3] = colours[k + 3];
     }
   }
   return out;
 }
 
-const int _kindNoData = 1, _kindNoEcho = 2, _kindEcho = 4;
-const double _rampPerDbz = 1 / kRadarRampStep;
+const int _kindNoData = 1, _kindCovered = 2;
+
+/// How far rain is averaged, in radar pixels each way, and the weights.
+const int _smoothRadius = 4;
+const List<double> _kernel = [1, 8, 28, 56, 70, 56, 28, 8, 1];
 
 const int _step = 16;

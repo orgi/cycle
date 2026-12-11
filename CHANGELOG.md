@@ -8,6 +8,14 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.19.2] - 2026-12-11
+
+### Changed
+- Rain radar looks like the DWD app's: 15 classes from 0.1 to 150 mm/h, each a flat colour
+  with a sharp edge to the next, instead of a blurred colour gradient, over rain smoothed
+  across a few km — broad bands instead of the radar's 1 km blobs and islands. The lightest
+  drizzle (0.1 mm/h) now shows too. The scale next to the radar's time shows the classes.
+
 ## [0.19.1] - 2026-12-11
 
 ### Changed
@@ -897,7 +905,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.19.1...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.19.2...HEAD
+[0.19.2]: https://github.com/orgi/cycle/compare/v0.19.1...v0.19.2
 [0.19.1]: https://github.com/orgi/cycle/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/orgi/cycle/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/orgi/cycle/compare/v0.17.2...v0.18.0

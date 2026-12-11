@@ -111,77 +111,147 @@ void main() {
         tiles: {RadarTileKey(0, tile): tileOf(tile, f)},
       );
 
-  test('a smooth field: each pixel blends the radar pixels around it', () {
-    // Rain rising 1.5 dBZ a radar pixel eastwards and 0.5 southwards. The
-    // blend of the four radar pixels around a point gives such a field
-    // exactly; taking the one under it (0.18.0) was off by up to 1 dBZ, in
-    // 1 km squares.
+  test('a smooth field is drawn where it is, exactly', () {
+    // Rain rising 0.2 mm/h a radar pixel eastwards and 0.1 southwards.
+    // Averaging and the B-spline keep such a field as it is, so each
+    // pixel's class is the field's there — up to the 0.5 dBZ packing
+    // (±3.6 %), so points that close to a class edge are skipped.
     double field(double col, double row) =>
-        20 + (col - 2057) * 1.5 + (row - 2851) * 0.5;
+        5 + (col - 2067) * 0.2 + (row - 2861) * 0.1;
     final out = rasterizeRadar(
-      job(frameOf((c, r) => radarLevelOf(field(c.toDouble(), r.toDouble())))),
+      job(frameOf((c, r) => radarLevelOf(
+          radarDbzOfRate(field(c.toDouble(), r.toDouble()))))),
     );
-    final ramp = radarRgbaRamp();
+    final classes = radarClassRgba();
+    var checked = 0;
     for (var y = 0; y < side; y += 3) {
       for (var x = 0; x < side; x += 3) {
         final (col, row) = colRowOf(x, y);
         // Radar pixel centres are at +0.5.
-        final i = radarRampIndexOf(field(col - 0.5, row - 0.5));
-        final got = rgba(out, x, y);
-        // Within 0.2 dBZ.
-        final near = [
-          for (var j = i - 2; j <= i + 2; j++)
-            ramp.sublist(j * 4, j * 4 + 4).toString(),
-        ];
-        expect(near, contains(got.toString()), reason: 'pixel $x,$y');
+        final rate = field(col - 0.5, row - 0.5);
+        if (kRadarClasses.any((c) => (rate / c.$1 - 1).abs() < 0.04)) {
+          continue;
+        }
+        final k = radarClassOfRate(rate) * 4;
+        expect(rgba(out, x, y), classes.sublist(k, k + 4),
+            reason: 'pixel $x,$y: $rate mm/h');
+        checked++;
+      }
+    }
+    expect(checked, greaterThan(3000));
+  });
+
+  test('no 1 km pattern: rain alternating pixel by pixel is one colour', () {
+    // A checkerboard of 3.8 mm/h and dry radar pixels averages 1.9 mm/h:
+    // one class (1-2 mm/h) all over. The B-spline alone ripples ±11 %
+    // round the mean, across the 2 mm/h edge — a 1 km grid of dots.
+    final wet = radarLevelOf(radarDbzOfRate(3.8));
+    final out = rasterizeRadar(
+      job(frameOf((c, r) => (c + r).isEven ? wet : kRadarNoEcho)),
+    );
+    final k = radarClassOfRate(1.9) * 4;
+    final colour = radarClassRgba().sublist(k, k + 4);
+    for (var y = 0; y < side; y += 2) {
+      for (var x = 0; x < side; x += 2) {
+        expect(rgba(out, x, y), colour, reason: 'pixel $x,$y');
       }
     }
   });
 
-  test(
-    'the rain ends softly, between a radar pixel with rain and one without',
-    () {
-      // Light rain (15 dBZ) from column 2067 on; drawn at 25 m a picture pixel.
-      const fine = 1.0;
+  for (final dbz in [15.0, 40.0]) {
+    test('$dbz dBZ ends at a sharp edge between a wet and a dry radar pixel',
+        () {
+      // Rain from column 2067 on; drawn at 64 m a picture pixel.
+      const fine = 2.5;
+      final left0 = mercX(11.58) - side / 2 * fine;
       final out = rasterizeRadar(
         RadarRasterJob.of(
-          frameOf((c, r) => c >= 2067 ? radarLevelOf(15) : kRadarNoEcho),
+          frameOf((c, r) => c >= 2067 ? radarLevelOf(dbz) : kRadarNoEcho),
           0,
           mapSize: mapSize,
-          left: mercX(11.58) - side / 2 * fine,
+          left: left0,
           top: top,
           pixelSize: fine,
           width: side,
           height: side,
         ),
       );
-      final full = radarRgbaTable()[radarLevelOf(15) * 4 + 3];
       const y = 100;
-      final alphas = [for (var x = 0; x < side; x++) rgba(out, x, y)[3]];
-      // Never less opaque eastwards; from nothing to the full colour…
-      for (var x = 1; x < side; x++) {
-        expect(alphas[x], greaterThanOrEqualTo(alphas[x - 1]), reason: 'x $x');
-      }
-      expect(alphas.first, 0);
-      expect(alphas.last, full);
-      // …over several pixels, starting faint (no colour jumps in at 40 %).
-      expect(
-        alphas.where((a) => a > 0 && a < full / 2).length,
-        greaterThanOrEqualTo(2),
-      );
-      // Between the two radar pixels' centres.
+      final row = [for (var x = 0; x < side; x++) rgba(out, x, y)];
+      // Nothing, then flat class colours rising to the rain's (through the
+      // lower classes first, as on DWD's map) — never a blend in between,
+      // and never past the rain's class (no ring of a heavier class round a
+      // shower).
+      final classColours = [
+        for (final dbz in kRadarClassDbz) colourOf(radarLevelOf(dbz + 0.3)),
+      ].map((c) => c.toString()).toList();
+      final edge = row.indexWhere((p) => p[3] > 0);
+      expect(edge, greaterThan(0));
+      var lastClass = -1;
       for (var x = 0; x < side; x++) {
-        final col = colRowOf(
-          x,
-          y,
-          left0: mercX(11.58) - side / 2 * fine,
-          size: fine,
-        ).$1;
-        if (col < 2066.5) expect(alphas[x], 0, reason: 'x $x');
-        if (col > 2067.5) expect(alphas[x], full, reason: 'x $x');
+        if (x < edge) {
+          expect(row[x], [0, 0, 0, 0], reason: 'x $x');
+          continue;
+        }
+        final k = classColours.indexOf(row[x].toString());
+        expect(k, greaterThanOrEqualTo(lastClass), reason: 'x $x: ${row[x]}');
+        lastClass = k;
       }
-    },
-  );
+      expect(row.last, colourOf(radarLevelOf(dbz)));
+      // Light rain's bands reach a few km out (averaged over ~4 km each
+      // way, heavier rain's further), as on DWD's map — not more.
+      final col = colRowOf(edge, y, left0: left0, size: fine).$1;
+      expect(col, inInclusiveRange(dbz < 20 ? 2065.0 : 2062.0, 2067.0));
+    });
+  }
+
+  test('a lone shower is a round patch, not a 1 km square', () {
+    // One radar pixel with 30 dBZ, dry around; drawn at 38 m a picture
+    // pixel, 7.6 km across. Taking the radar pixel under each picture pixel
+    // (0.18.0, or DWD's own map) draws a square, whose corners reach √2 as
+    // far as its sides.
+    const fine = 1.5;
+    final (c0, r0) = colRowOf(side ~/ 2, side ~/ 2, left0: left, size: 4);
+    final wet = (c0.floor(), r0.floor());
+    final left0 = mercX(11.58) - side / 2 * fine;
+    final top0 = mercY(48.14) - side / 2 * fine;
+    final out = rasterizeRadar(
+      RadarRasterJob.of(
+        frameOf((c, r) => (c, r) == wet ? radarLevelOf(30) : kRadarNoEcho),
+        0,
+        mapSize: mapSize,
+        left: left0,
+        top: top0,
+        pixelSize: fine,
+        width: side,
+        height: side,
+      ),
+    );
+    // The farthest drawn pixel (in radar pixels from the wet one's centre)
+    // in each 15° sector round it.
+    final reach = List.filled(24, 0.0);
+    for (var x = 0; x < side; x++) {
+      for (var y = 0; y < side; y++) {
+        if (rgba(out, x, y)[3] == 0) continue;
+        expect(x > 0 && y > 0 && x < side - 1 && y < side - 1, isTrue,
+            reason: 'the patch fits the picture');
+        final mx = left0 + (x + 0.5) * fine, my = top0 + (y + 0.5) * fine;
+        final lon = mx / mapSize * 360 - 180;
+        final lat = 90 -
+            360 /
+                math.pi *
+                math.atan(math.exp(-(0.5 - my / mapSize) * 2 * math.pi));
+        final (px, py) = opera.projection.forward(lat, lon);
+        final dc = px / 1000 - (wet.$1 + 0.5), dr = -py / 1000 - (wet.$2 + 0.5);
+        final sector =
+            ((math.atan2(dr, dc) + math.pi) / (2 * math.pi) * 24).floor() % 24;
+        reach[sector] = math.max(reach[sector], math.sqrt(dc * dc + dr * dr));
+      }
+    }
+    expect(reach.reduce(math.min), greaterThan(0.4));
+    // Round: the farthest reach at most 20 % beyond the nearest.
+    expect(reach.reduce(math.max) / reach.reduce(math.min), lessThan(1.2));
+  });
 
   test("a neighbouring tile that isn't loaded doesn't fade the rain", () {
     // Rain over the whole tile, whose western edge is column 2048; the tile

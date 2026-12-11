@@ -1391,27 +1391,53 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     picks the coarsest level whose pixels cover ≤ 2 screen pixels (≤ 4 tiles, else
     coarser) and only those tiles are range-fetched. Samples are packed to a byte
     (`radarLevelOf`: NaN = covered/no echo → 0, fill -9999000 = no coverage → 255, else
-    0.5 dBZ steps). Drawn from 10 dBZ; no coverage is a faint grey.
-  * **Smooth, see-through picture** (0.19.1; the rider found 0.18's 1 km squares ugly and
-    lost the location under heavy rain). `rasterizeRadar` blends the **four radar pixels
-    around** each picture pixel (bilinear, in dBZ, centres at +0.5) — taking the one under
-    it drew the squares. No echo counts as `kRadarNoEchoDbz` (0) in the blend, so rain
-    ends between a wet and a dry pixel, and `radarFadeOf` fades it in over 10-12 dBZ (soft
-    edge, no hard line); outside the coverage is grey where those pixels are the majority;
-    a pixel in a tile not loaded doesn't count (no fade at a tile edge). The picture is
+    0.5 dBZ steps). Drawn from 0.1 mm/h (7 dBZ); no coverage is a faint grey.
+  * **The look: like the DWD app** (0.19.2, chosen by the rider from renders of the same
+    frame beside a WarnWetter screenshot). Colours are DWD's radar-map classes
+    (`kRadarClasses`, the `dwd:Niederschlagsradar` SLD on maps.dwd.de: 15 classes
+    0.1-150 mm/h, `intervals`, so flat colours with sharp edges; dBZ ↔ mm/h by
+    Marshall-Palmer Z = 200 R^1.6, `radarDbzOfRate`/`radarRateOfDbz`), all at `kRadarAlpha`
+    (65 %). **The app's map is smoothed** (the WMS draws crisp 1 km squares when zoomed in,
+    the app doesn't): broad bands, no 1 km detail. `rasterizeRadar` therefore averages the
+    radar pixels' **rain rates** (no echo = 0) with a binomial kernel 4 pixels each way
+    (1 8 28 56 70 56 28 8 1, σ ≈ 1.4 radar px), **over covered pixels only** (weights summed
+    alongside — rain neither fades at the coverage's edge nor spills into a tile that isn't
+    loaded), then a **cubic B-spline** over the 4 × 4 around each picture pixel. In mm/h,
+    not dBZ: light rain's band at the edge is a few km wide, as on DWD's map. The averaged
+    value also exists a few pixels past the coverage, so the B-spline runs up to the edge
+    without a seam (the prototype switched to a straight blend at the coverage edge and
+    drew steps). History: 0.18 took the pixel under each picture pixel (squares); 0.19.1
+    blended bilinearly in dBZ with a continuous colour scale — "smoothed but chunky" and
+    blurred; classes over a Catmull-Rom field (no averaging) still drew every 1 km pixel
+    as a blob — "neither smoothed nor cubic, like the DWD app". **Snow reads 1-2 classes
+    heavier than in the DWD app** (in the comparison, snow over Holzkirchen: yellow where
+    DWD showed 0.4-1 mm/h green): radar sees snow brighter per mm of water, and DWD's
+    composite converts it with a snow relation; with Z = 2000 S² the colours matched.
+    That needs to know where it snows — planned with the rain/snow stars (0.20.0, the area's
+    weather from Open-Meteo). Outside the coverage is grey where the four radar pixels
+    around are mostly outside it. The picture is
     always as fine as `_maxImageSide` (1024) allows — ~2 map px a picture pixel; 0.18 drew
     3 picture pixels a radar pixel and let the GPU scale it up. Cost: the needed radar
-    pixels are unpacked into a window once, each picture pixel reads four slots and one
-    entry of `radarRgbaRamp` (premultiplied, every 0.1 dBZ, fade baked in), the position
-    steps linearly along a 16 px block — ~25 ms for 461 × 1024 px with every other pixel
-    raining on the dev PC (AOT; first try was 100 ms), dry pixels skipped early. Colours are
-    at most `kRadarMaxAlpha` (65 %; 0.18 had up to 90 %) so streets show through, and the
-    location dot gets a dark ring while the radar is on (`LivePositionMarker.haloColor`,
-    `map_screen` `_dotHalo`): the dark style's cyan dot is close to light rain's blue.
-    Tests: `radar_raster_test` (an affine field reproduced exactly, the soft edge, a missing
-    neighbour tile — mutation-checked: nearest neighbour, no fade, missing = no echo),
-    `radar_palette_test` (ramp, max alpha), the ring in `live_track_marker_test` (rendered)
-    and `radar_test` (on/off). Not yet looked at on a screen with real rain.
+    pixels (plus the kernel's 4 each way) are unpacked into a window once (`Float32List`s),
+    averaged in two separable passes (unrolled inside), each picture pixel reads 16 rates
+    and walks the 15 class bounds, the position steps linearly along a 16 px block; dry
+    pixels are skipped early (`nearRain`: the B-spline is a weighted mean, so it can't
+    reach 0.1 mm/h if none of its 16 does). On the dev PC (AOT, the picture the app plans:
+    461 × 1024, the level/tiles `radarTilesFor` picks): 20-55 ms at zoom 8-15, ~100 ms at
+    zoom 7 (level 1, 4 tiles — the most radar pixels averaged); the machine's speed varied
+    2× between runs, so compare only within one run (`.cache/compare` was the scratch
+    tool). 65 % (0.18 had up to 90 %) so streets show through, and the location dot
+    gets a dark ring while the radar is on (`LivePositionMarker.haloColor`, `map_screen`
+    `_dotHalo`): the dark style's cyan dot is close to the light-rain colours. Tests:
+    `radar_raster_test` (a field linear in mm/h drawn exactly where it is, a 1 km
+    checkerboard one even colour, the sharp class edge at 15 and 40 dBZ rising
+    monotonically and reaching only a few km out, a lone shower round, a missing neighbour
+    tile — mutation-checked: no averaging, squares, unloaded pixels counted as dry; the
+    B-spline vs a straight blend on the averaged field isn't pinned, the difference is
+    slight once averaged), `radar_palette_test` (DWD classes, Marshall-Palmer, the class of
+    a rate agrees with the levels', one alpha), the ring in `live_track_marker_test`
+    (rendered) and `radar_test` (on/off). Compared offline from real OPERA frames beside the
+    rider's WarnWetter screenshot; not yet looked at on the emulator.
   * **Projection:** ellipsoidal Lambert azimuthal equal-area (`LaeaProjection`, Snyder),
     GeoKeys: centre 55° N 10° E, FE 1 950 000, FN -2 100 000, WGS 84; model origin (0, 0)
     at the top-left. Checked against EPSG Guidance Note 7-2's worked example (to the cm)

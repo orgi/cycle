@@ -124,20 +124,28 @@ class _RadarCreditState extends ConsumerState<RadarCredit> {
   }
 }
 
-/// The radar's colours from light to heavy rain, as a small bar.
+/// The radar's classes from light to heavy rain, as a small bar of flat
+/// bands (like the radar, no blending between them).
 class RadarScale extends StatelessWidget {
   const RadarScale({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final n = kRadarClasses.length;
     return Container(
-      width: 26,
+      width: 30,
       height: 6,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(2),
         gradient: LinearGradient(
           colors: [
-            for (final (_, argb) in kRadarColorStops) Color(argb | 0xFF000000),
+            for (final (_, rgb) in kRadarClasses) ...[
+              Color(rgb | 0xFF000000),
+              Color(rgb | 0xFF000000),
+            ],
+          ],
+          stops: [
+            for (var i = 0; i < n; i++) ...[i / n, (i + 1) / n],
           ],
         ),
       ),

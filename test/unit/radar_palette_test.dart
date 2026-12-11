@@ -22,84 +22,85 @@ void main() {
     );
   });
 
-  test('colours: nothing below the threshold, the scale above it', () {
-    expect(radarColorOfLevel(kRadarNoEcho), 0);
-    expect(radarColorOfLevel(radarLevelOf(9.5)), 0);
-    expect(radarColorOfLevel(radarLevelOf(10)), kRadarColorStops.first.$2);
-    expect(radarColorOfLevel(radarLevelOf(70)), kRadarColorStops.last.$2);
-    expect(radarColorOfLevel(kRadarNoData), kRadarNoDataColor);
-    // Heavier rain is never less opaque.
-    var alpha = 0;
-    for (var dbz = 10.0; dbz <= 60; dbz += 0.5) {
-      final a = radarColorOfLevel(radarLevelOf(dbz)) >>> 24;
-      expect(a, greaterThanOrEqualTo(alpha), reason: '$dbz dBZ');
-      alpha = a;
+  test("DWD's classes, from 0.1 mm/h, in reflectivity (Marshall-Palmer)", () {
+    expect(kRadarClasses, hasLength(15));
+    expect(kRadarClasses.first, (0.1, 0x33FFFF));
+    expect(kRadarClasses.last, (150, 0x0000FE));
+    // Z = 200 R^1.6.
+    expect(radarDbzOfRate(1), closeTo(23.01, 0.01));
+    expect(radarDbzOfRate(10), closeTo(39.01, 0.01));
+    expect(kRadarMinDbz, closeTo(radarDbzOfRate(0.1), 0.01));
+    expect(kRadarClassDbz.first, closeTo(kRadarMinDbz, 0.01));
+    for (var i = 1; i < kRadarClassDbz.length; i++) {
+      expect(kRadarClassDbz[i], greaterThan(kRadarClassDbz[i - 1]));
     }
+    expect(kRadarMinRate, 0.1);
+    expect(radarRateOfDbz(radarDbzOfRate(3.3)), closeTo(3.3, 1e-9));
+  });
+
+  test('colours: nothing below 0.1 mm/h, then flat class colours', () {
+    int rgbAt(double mmPerHour) => radarColorOfDbz(radarDbzOfRate(mmPerHour));
+    expect(radarColorOfLevel(kRadarNoEcho), 0);
+    expect(radarColorOfDbz(kRadarMinDbz - 0.05), 0);
+    expect(radarColorOfLevel(kRadarNoData), kRadarNoDataColor);
+    // Each class, anywhere in it, is its colour; the edges are sharp.
+    for (var k = 0; k < kRadarClasses.length; k++) {
+      final (rate, rgb) = kRadarClasses[k];
+      final colour = (kRadarAlpha << 24) | rgb;
+      expect(rgbAt(rate * 1.001), colour, reason: '$rate mm/h');
+      if (k + 1 < kRadarClasses.length) {
+        expect(rgbAt(kRadarClasses[k + 1].$1 * 0.999), colour,
+            reason: 'just below the next class after $rate mm/h');
+      }
+    }
+    expect(rgbAt(500), (kRadarAlpha << 24) | 0x0000FE);
   });
 
   test('see-through: the map stays readable under any rain', () {
-    for (final (dbz, argb) in kRadarColorStops) {
-      expect(argb >>> 24, lessThanOrEqualTo(kRadarMaxAlpha), reason: '$dbz');
-    }
     for (var level = 1; level < kRadarNoData; level++) {
-      expect(
-        radarColorOfLevel(level) >>> 24,
-        lessThanOrEqualTo(kRadarMaxAlpha),
-      );
+      final a = radarColorOfLevel(level) >>> 24;
+      expect(a == 0 || a == kRadarAlpha, isTrue, reason: 'level $level');
     }
     // A white street under the heaviest rain keeps over a third of its
     // contrast against a black map.
-    expect(1 - kRadarMaxAlpha / 255, greaterThan(0.33));
+    expect(1 - kRadarAlpha / 255, greaterThan(0.33));
   });
 
-  test('the edge fades in over the first dBZ above the threshold', () {
-    expect(radarFadeOf(kRadarNoEchoDbz), 0);
-    expect(radarFadeOf(kRadarMinDbz), 0);
-    expect(radarFadeOf(kRadarMinDbz + kRadarFadeDbz / 2), 0.5);
-    expect(radarFadeOf(kRadarMinDbz + kRadarFadeDbz), 1);
-    expect(radarFadeOf(60), 1);
-    expect(kRadarNoEchoDbz, lessThan(kRadarMinDbz));
-  });
-
-  test('the ramp: the scale every 0.1 dBZ, faded in at the edge', () {
-    final ramp = radarRgbaRamp();
+  test('the class of a rain rate (what the smoothed field is drawn with)',
+      () {
+    expect(radarClassOfRate(0.099), -1);
+    expect(radarClassOfRate(0), -1);
+    expect(radarClassOfRate(double.nan), -1);
+    for (var k = 0; k < kRadarClasses.length; k++) {
+      expect(radarClassOfRate(kRadarClasses[k].$1), k);
+      if (k + 1 < kRadarClasses.length) {
+        expect(radarClassOfRate(kRadarClasses[k + 1].$1 * 0.999), k);
+      }
+    }
+    expect(radarClassOfRate(1000), kRadarClasses.length - 1);
+    // The same colours as the levels', away from a class edge.
+    final classes = radarClassRgba();
     final table = radarRgbaTable();
-    List<int> at(double dbz) {
-      final i = radarRampIndexOf(dbz) * 4;
-      return ramp.sublist(i, i + 4);
-    }
-
-    expect(ramp, hasLength(kRadarRampLength * 4));
-    expect(at(kRadarMinDbz), [0, 0, 0, 0]);
-    // Past the fade, a level's colour.
-    for (final dbz in [12.0, 25.5, 40.0, 54.5, 70.0]) {
+    for (final dbz in [8.0, 12.0, 25.5, 40.0, 54.5, 69.5]) {
+      final k = radarClassOfRate(radarRateOfDbz(dbz)) * 4;
       final level = radarLevelOf(dbz) * 4;
-      expect(at(dbz), table.sublist(level, level + 4), reason: '$dbz');
-    }
-    expect(at(90), at(70));
-    // Halfway through the fade, half as opaque.
-    final full = radarColorOfDbz(kRadarMinDbz + kRadarFadeDbz / 2) >>> 24;
-    expect(at(kRadarMinDbz + kRadarFadeDbz / 2)[3], (full / 2).round());
-    // Never less opaque for heavier rain.
-    for (var i = 1; i < kRadarRampLength; i++) {
-      expect(
-        ramp[i * 4 + 3],
-        greaterThanOrEqualTo(ramp[i * 4 - 1]),
-        reason: 'entry $i',
-      );
+      expect(classes.sublist(k, k + 4), table.sublist(level, level + 4),
+          reason: '$dbz dBZ');
     }
   });
 
   test('the RGBA table is premultiplied', () {
     final table = radarRgbaTable();
-    final level = radarLevelOf(32); // a stop: 0x8CFFE14D
-    final a = 0x8C;
+    final level = radarLevelOf(32); // 3-5 mm/h: 0xCCE601
+    const a = kRadarAlpha;
     expect(table.sublist(level * 4, level * 4 + 4), [
-      (0xFF * a / 255).round(),
-      (0xE1 * a / 255).round(),
-      (0x4D * a / 255).round(),
+      (0xCC * a / 255).round(),
+      (0xE6 * a / 255).round(),
+      (0x01 * a / 255).round(),
       a,
     ]);
     expect(table.sublist(0, 4), [0, 0, 0, 0]);
+    final k = radarClassOfRate(4) * 4;
+    expect(radarClassRgba().sublist(k, k + 4), table.sublist(level * 4, level * 4 + 4));
   });
 }

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 /// A radar pixel packed into one byte, so a 512 × 512 tile is 256 KB in memory
@@ -32,44 +33,49 @@ Uint8List radarLevelsOf(Float32List samples, {double? noData}) {
 /// The reflectivity a packed level stands for (levels 1…254).
 double dbzOfLevel(int level) => (level - 1) / 2 - 10;
 
-/// Weaker echoes aren't drawn: below ~0.15 mm/h it's drizzle at most, and
-/// it's where ground clutter and noise sit in a column-maximum composite.
-const double kRadarMinDbz = 10;
-
-/// Colour stops: reflectivity (dBZ) → ARGB. Light blue for light rain, through
-/// green and yellow to red and magenta for downpours and hail — the usual
-/// radar order, readable over both the black and the light map styles.
-///
-/// At most [kRadarMaxAlpha] opaque, so the map's streets show through even a
-/// downpour: 0.18.0 had 55-90 %, and under heavy rain the streets around the
-/// rider were gone.
-const List<(double, int)> kRadarColorStops = [
-  (10, 0x669BE7FF), // ~0.15 mm/h, light
-  (18, 0x7339A8FF), // ~0.5 mm/h
-  (25, 0x802AD15A), // ~1.3 mm/h, moderate
-  (32, 0x8CFFE14D), // ~4 mm/h, heavy
-  (40, 0x99FF8C1A), // ~12 mm/h
-  (47, 0x99FF2D2D), // ~35 mm/h, very heavy
-  (55, 0xA6D22CFF), // hail likely
+/// Rain is drawn in DWD's classes (the colours of its radar map, the
+/// `dwd:Niederschlagsradar` style on maps.dwd.de): from 0.1 mm/h, each class
+/// one flat colour with a sharp edge to the next — the rider wanted the DWD
+/// app's look, not a blurred gradient. Lower bound in mm/h → RGB.
+const List<(double, int)> kRadarClasses = [
+  (0.1, 0x33FFFF),
+  (0.2, 0x1ACC9A),
+  (0.4, 0x019934),
+  (1.0, 0x4DB31B),
+  (2.0, 0x99CC01),
+  (3.0, 0xCCE601),
+  (5.0, 0xFFFF01),
+  (7.5, 0xFFC401),
+  (10, 0xFF8901),
+  (15, 0xFF4501),
+  (30, 0xFE0000),
+  (45, 0xE5004C),
+  (75, 0xCC0098),
+  (100, 0x6600CB),
+  (150, 0x0000FE),
 ];
 
-/// The most opaque any rain is drawn (65 %).
-const int kRadarMaxAlpha = 0xA6;
+/// The reflectivity of a rain rate (Marshall-Palmer, Z = 200 R^1.6).
+double radarDbzOfRate(double mmPerHour) =>
+    10 * math.log(200 * math.pow(mmPerHour, 1.6)) / math.ln10;
 
-/// The edge of the rain fades in over this many dBZ above [kRadarMinDbz],
-/// so it ends softly instead of along a hard line.
-const double kRadarFadeDbz = 2;
+/// The rain rate of a reflectivity, mm/h (Marshall-Palmer).
+double radarRateOfDbz(double dbz) =>
+    math.pow(math.pow(10, dbz / 10) / 200, 1 / 1.6).toDouble();
 
-/// What a radar pixel with no echo counts as when it's blended with rain
-/// next to it: below [kRadarMinDbz], so the rain ends between the two.
-const double kRadarNoEchoDbz = 0;
+/// Each class's lower bound in dBZ.
+final List<double> kRadarClassDbz = [
+  for (final (rate, _) in kRadarClasses) radarDbzOfRate(rate),
+];
 
-/// How much of the colour at [dbz] shows: none below [kRadarMinDbz], all of
-/// it from [kRadarFadeDbz] above.
-double radarFadeOf(double dbz) {
-  final f = (dbz - kRadarMinDbz) / kRadarFadeDbz;
-  return f <= 0 ? 0 : (f >= 1 ? 1 : f);
-}
+/// The weakest rain drawn: DWD's lowest class, 0.1 mm/h (7.01 dBZ).
+const double kRadarMinRate = 0.1;
+const double kRadarMinDbz = 7.01;
+
+/// How opaque rain is drawn (65 %), every class alike: the map's streets
+/// show through even a downpour (0.18.0 had up to 90 %, and under heavy
+/// rain the streets around the rider were gone).
+const int kRadarAlpha = 0xA6;
 
 /// A faint grey over places no radar covers, so "dry" and "unknown" differ.
 const int kRadarNoDataColor = 0x2E808080;
@@ -81,26 +87,15 @@ int radarColorOfLevel(int level) {
   return radarColorOfDbz(dbzOfLevel(level));
 }
 
-/// The ARGB colour of reflectivity [dbz] (transparent below [kRadarMinDbz]).
+/// The ARGB colour of reflectivity [dbz]: its class's, transparent below
+/// [kRadarMinDbz].
 int radarColorOfDbz(double dbz) {
   if (dbz < kRadarMinDbz) return 0;
-  for (var i = 1; i < kRadarColorStops.length; i++) {
-    final (d1, c1) = kRadarColorStops[i];
-    if (dbz < d1) {
-      final (d0, c0) = kRadarColorStops[i - 1];
-      return _lerpArgb(c0, c1, (dbz - d0) / (d1 - d0));
-    }
+  var k = 0;
+  while (k + 1 < kRadarClasses.length && dbz >= kRadarClassDbz[k + 1]) {
+    k++;
   }
-  return kRadarColorStops.last.$2;
-}
-
-int _lerpArgb(int a, int b, double t) {
-  int ch(int shift) {
-    final x = (a >> shift) & 0xFF, y = (b >> shift) & 0xFF;
-    return (x + (y - x) * t).round() & 0xFF;
-  }
-
-  return (ch(24) << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
+  return (kRadarAlpha << 24) | kRadarClasses[k].$2;
 }
 
 /// Every level's colour as **premultiplied** RGBA bytes (4 per level), the
@@ -113,32 +108,24 @@ Uint8List radarRgbaTable() {
   return table;
 }
 
-/// The step of [radarRgbaRamp], in dBZ.
-const double kRadarRampStep = 0.1;
-
-/// Entries in [radarRgbaRamp]: [kRadarMinDbz] up to 70 dBZ (anything above
-/// is drawn like 70).
-const int kRadarRampLength = 601;
-
-/// The colour of rain blended between radar pixels, every
-/// [kRadarRampStep] dBZ from [kRadarMinDbz], premultiplied RGBA with the
-/// edge's fade ([radarFadeOf]) already in — so drawing a picture pixel is
-/// one lookup ([radarRampIndexOf]).
-Uint8List radarRgbaRamp() {
-  final ramp = Uint8List(kRadarRampLength * 4);
-  for (var i = 0; i < kRadarRampLength; i++) {
-    final dbz = kRadarMinDbz + i * kRadarRampStep;
-    final argb = radarColorOfDbz(dbz);
-    final alpha = ((argb >>> 24) * radarFadeOf(dbz)).round();
-    _putPremultiplied(ramp, i * 4, (alpha << 24) | (argb & 0xFFFFFF));
+/// The class of rain rate [mmPerHour] (an index into [kRadarClasses]), or
+/// -1 below [kRadarMinRate].
+int radarClassOfRate(double mmPerHour) {
+  if (!(mmPerHour >= kRadarMinRate)) return -1;
+  var k = 0;
+  while (k + 1 < kRadarClasses.length && mmPerHour >= kRadarClasses[k + 1].$1) {
+    k++;
   }
-  return ramp;
+  return k;
 }
 
-/// The [radarRgbaRamp] entry for [dbz] at or above [kRadarMinDbz].
-int radarRampIndexOf(double dbz) {
-  final i = ((dbz - kRadarMinDbz) / kRadarRampStep).round();
-  return i < 0 ? 0 : (i >= kRadarRampLength ? kRadarRampLength - 1 : i);
+/// Each class's colour as premultiplied RGBA bytes (4 per class).
+Uint8List radarClassRgba() {
+  final table = Uint8List(kRadarClasses.length * 4);
+  for (var k = 0; k < kRadarClasses.length; k++) {
+    _putPremultiplied(table, k * 4, (kRadarAlpha << 24) | kRadarClasses[k].$2);
+  }
+  return table;
 }
 
 void _putPremultiplied(Uint8List out, int at, int argb) {
