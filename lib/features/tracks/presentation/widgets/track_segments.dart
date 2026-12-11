@@ -11,8 +11,12 @@
 library;
 
 import '../../../../core/db/database.dart';
+import '../../../../core/metrics/elevation.dart';
 import '../../../../core/utils/geo.dart';
 import 'speed_color.dart';
+
+/// A stretch of a ride's distance in one speed colour (ARGB).
+typedef SpeedBand = ({double fromMeters, double toMeters, int argb});
 
 /// A contiguous run of track points drawn in one colour. [start]/[end] are
 /// inclusive indices; consecutive runs share their boundary index so the drawn
@@ -172,7 +176,7 @@ class RideSpeedTrack {
 
   /// Each run as a stretch of the ride's distance with its colour (ARGB),
   /// in order and touching end to start.
-  List<({double fromMeters, double toMeters, int argb})> get bands => [
+  List<SpeedBand> get bands => [
         for (final r in runs)
           (
             fromMeters: meters[r.start],
@@ -192,4 +196,33 @@ class RideSpeedTrack {
     final dt = pts[i].time.difference(pts[i - 1].time).inMilliseconds / 1000.0;
     return dt > 0 ? d / dt * 3.6 : 0;
   }
+}
+
+/// A ride's elevation profile (the live one, `RideElevation.profile`) as the
+/// same speed-coloured bands [RideSpeedTrack.bands] gives a saved ride: each
+/// point's speed (the mean since the point before) through [buildTrackRuns]
+/// and [speedColorArgb]. Empty when no point has a speed (a route's
+/// heights); a point without one takes the speed before it.
+List<SpeedBand> profileSpeedBands(ElevationProfile profile) {
+  final pts = profile.points;
+  final first = pts.indexWhere((p) => p.speedMps != null);
+  if (pts.length < 2 || first < 0) return const [];
+  final kmh = <double>[];
+  var last = pts[first].speedMps!;
+  for (final p in pts) {
+    last = p.speedMps ?? last;
+    kmh.add(last * 3.6);
+  }
+  final segMeters = <double>[
+    for (var i = 0; i + 1 < pts.length; i++)
+      pts[i + 1].distanceMeters - pts[i].distanceMeters,
+  ];
+  return [
+    for (final r in buildTrackRuns(kmh, segMeters))
+      (
+        fromMeters: pts[r.start].distanceMeters,
+        toMeters: pts[r.end].distanceMeters,
+        argb: speedColorArgb(r.kmh),
+      ),
+  ];
 }

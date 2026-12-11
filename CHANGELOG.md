@@ -8,6 +8,28 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-12
+
+### Added
+- Combined tiles, so fewer tiles show the same (add them in the layout editor):
+  - AVG/MAX: the average and the top speed in one tile (one decimal each, the unit on the
+    label line).
+  - AIR: TEMP and WIND in one tile: the temperature, then the wind coloured and pointed as on
+    the WIND tile. Same Open-Meteo request as TEMP and WIND, nothing extra is sent; a tap shows
+    the details.
+- The ride's elevation profile (RIDE) shows the height here (ELEV), the climb so far (CLIMB)
+  and the gradient (GRADE, in %) above the profile, so it can replace the ELEV and CLIMB
+  tiles. The gradient comes from the GPS heights of the last 150 m ridden (GPS heights are too
+  jittery for less), so it lags a little and changes in steps; it shows from about 90 m into
+  a ride.
+- The RIDE profile is coloured by speed like the elevation profile in a ride's details (red
+  slow, through yellow and green, to violet fast).
+
+### Changed
+- On the elevation profiles, the highest and lowest height sit at the right of the chart, at
+  its top and bottom.
+- A tile's label gets smaller instead of running over on a narrow screen.
+
 ## [0.22.0] - 2026-12-11
 
 ### Added
@@ -942,7 +964,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/orgi/cycle/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/orgi/cycle/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/orgi/cycle/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/orgi/cycle/compare/v0.19.2...v0.20.0

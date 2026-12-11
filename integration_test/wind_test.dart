@@ -25,13 +25,16 @@ import '../test/support/fakes.dart';
 /// The WIND tile on the real home screen: added in the layout editor, the
 /// wind from an Open-Meteo-shaped answer (through the real client and
 /// parser), the side it hits the rider from as they ride east, then west.
+/// The AIR tile (temperature + wind) beside it shows the same, from the same
+/// request.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   Finder tile(String area, int row, int i) =>
       find.byKey(Key('homeTile_${area}_${row}_$i'));
 
-  testWidgets('add WIND: red riding into an easterly, green with it behind', (
+  testWidgets(
+      'add WIND and AIR: red riding into an easterly, green with it behind', (
     tester,
   ) async {
     final location = FakeLocationService();
@@ -90,10 +93,22 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(option);
     await tester.pumpAndSettle();
+    // MAX → AIR (temperature + wind).
+    await tester.tap(tile('bottom', 1, 2));
+    await tester.pumpAndSettle();
+    final air = find.byKey(const Key('homeTileOption_temp_wind'));
+    await tester.ensureVisible(air);
+    await tester.pumpAndSettle();
+    await tester.tap(air);
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('homeEditDone')));
     await tester.pumpAndSettle();
     final saved = (await bikes.load()).profiles.single.settings!.homeLayout;
-    expect(saved.bottom[1], contains(HomeTile.wind));
+    expect(saved.bottom[1], [
+      HomeTile.distance,
+      HomeTile.wind,
+      HomeTile.tempWind,
+    ]);
 
     // Riding at 25 km/h, a fix a second, [dx] metres east each.
     const lat = 43.7384, lon = 7.4246;
@@ -133,6 +148,7 @@ void main() {
     ) {
       await tester.pump(const Duration(milliseconds: 100));
     }
+    // WIND and AIR: one request.
     expect(requests, hasLength(1));
     expect(
       requests.single.queryParameters['current'],
@@ -146,9 +162,23 @@ void main() {
       find.descendant(of: windTile, matching: find.text('Open-Meteo')),
       findsOneWidget,
     );
+    final airTile = find.byKey(const Key('tempWindTile'));
+    final airArrow = find.byKey(const Key('airWindArrow'));
+    for (final t in ['AIR', 'Open-Meteo', '11', '°C', '18', 'km/h']) {
+      expect(
+        find.descendant(of: airTile, matching: find.text(t)),
+        findsOneWidget,
+        reason: t,
+      );
+    }
     // East into an easterly: red, blowing at the rider.
     await ride(7, 1);
     expect(tester.widget<WindArrow>(arrow).color, kHeadwindColor);
+    expect(tester.widget<WindArrow>(airArrow).color, kHeadwindColor);
+    expect(
+      tester.widget<WindArrow>(airArrow).degrees,
+      tester.widget<WindArrow>(arrow).degrees,
+    );
     // Pointing down: at the rider (± a degree of GPS bearing).
     expect(
       math.cos(tester.widget<WindArrow>(arrow).degrees * math.pi / 180),
@@ -158,6 +188,7 @@ void main() {
     // Turned round, west: from behind.
     await ride(-7, 6);
     expect(tester.widget<WindArrow>(arrow).color, kTailwindColor);
+    expect(tester.widget<WindArrow>(airArrow).color, kTailwindColor);
     // Pointing up: forward.
     expect(
       math.cos(tester.widget<WindArrow>(arrow).degrees * math.pi / 180),

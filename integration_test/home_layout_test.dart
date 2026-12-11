@@ -7,6 +7,8 @@ import 'package:cycle/features/dashboard/application/ride_providers.dart';
 import 'package:cycle/features/sensors/application/sensor_providers.dart';
 import 'package:cycle/features/settings/application/bike_profile_providers.dart';
 import 'package:cycle/features/settings/application/settings_providers.dart';
+import 'package:cycle/features/map/presentation/elevation_profile_strip.dart';
+import 'package:cycle/features/tracks/presentation/widgets/speed_color.dart';
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,9 +32,10 @@ void main() {
   }
 
   testWidgets(
-      'edit the home screen on the map: CLIMB instead of MAX, SPEED removed '
-      '(TIME stays), the ride\'s elevation profile added — then a climbing '
-      'ride, started and stopped on TIME, fills them',
+      'edit the home screen on the map: AVG/MAX instead of AVG, CLIMB instead '
+      'of MAX, SPEED removed (TIME stays), the ride\'s elevation profile '
+      'added — then a climbing ride, started and stopped on TIME, fills them: '
+      'the profile in speed colours with its height, climb and gradient',
       (tester) async {
     final location = FakeLocationService();
     final sensors = FakeSensorService();
@@ -64,7 +67,11 @@ void main() {
     expect(find.text('Layout for Bike'), findsOneWidget);
     expect(find.byKey(const Key('openSettingsButton')), findsNothing);
 
-    // MAX → CLIMB.
+    // AVG → AVG/MAX, MAX → CLIMB.
+    await tester.tap(tile('bottom', 1, 1));
+    await tester.pumpAndSettle();
+    await choose(tester, 'homeTileOption_avg_max');
+    expect(find.text('AVG/MAX'), findsOneWidget);
     await tester.tap(tile('bottom', 1, 2));
     await tester.pumpAndSettle();
     await choose(tester, 'homeTileOption_climb');
@@ -96,23 +103,25 @@ void main() {
     expect(find.text('Radl'), findsOneWidget); // the normal app bar again
     expect(find.text('Starts with the ride'), findsOneWidget);
     expect(find.text('MAX'), findsNothing);
+    expect(find.text('GRADE'), findsOneWidget); // in the profile's header
     final saved = (await bikes.load()).profiles.single.settings!.homeLayout;
     expect(saved.top, [
       [HomeTile.time]
     ]);
     expect(saved.bottom.skip(1), [
-      [HomeTile.distance, HomeTile.avgSpeed, HomeTile.climb],
+      [HomeTile.distance, HomeTile.avgMaxSpeed, HomeTile.climb],
       [HomeTile.rideProfile],
     ]);
 
-    // Ride 60 m up a hill.
+    // Ride 60 m up a hill at 18 km/h, 5 m a second: 20 %. Then on, flat.
     await tester.tap(find.byKey(const Key('rideTimeTile')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('rideState_recording')), findsOneWidget);
+    String header(String key) => tester.widget<Text>(find.byKey(Key(key))).data!;
     final t0 = DateTime.now().toUtc();
-    for (var s = 0; s < 70; s++) {
+    for (var s = 0; s < 100; s++) {
       location.emit(GeoSample(
-        latitude: 43.73 + s * 0.00005,
+        latitude: 43.73 + s * 0.000045, // 5.0 m
         longitude: 7.42,
         time: t0.add(Duration(seconds: s)),
         speedMps: 5,
@@ -120,11 +129,30 @@ void main() {
         accuracyMeters: 4,
       ));
       await tester.pump(const Duration(milliseconds: 20));
+      if (s == 59) {
+        await tester.pumpAndSettle();
+        expect(header('rideProfileGrade'), '20');
+      }
     }
     await tester.pumpAndSettle();
-    expect(find.text('60'), findsOneWidget); // CLIMB (smoothed, all in)
-    expect(find.text('↑ 60 m'), findsOneWidget); // the profile's caption
+    // CLIMB, the tile and the profile's (smoothed, all in).
+    expect(find.text('60'), findsNWidgets(2));
+    expect(header('rideProfileClimb'), '60');
+    expect(header('rideProfileElev'), '160');
+    expect(header('rideProfileGrade'), '0'); // 200 m flat since
     expect(find.text('Starts with the ride'), findsNothing);
+    // The profile in the ride's speed colour (18 km/h all the way).
+    final chart = tester
+        .widget<CustomPaint>(find.byKey(const Key('elevationProfileChart')))
+        .painter! as ProfilePainter;
+    expect(chart.speedBands, isNotEmpty);
+    expect(chart.speedBands.map((b) => b.argb).toSet(), {speedColorArgb(18)});
+    // AVG/MAX: both 18 km/h, one decimal.
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('avgMaxTile')),
+            matching: find.text('18.0')),
+        findsNWidgets(2));
 
     await tester.tap(find.byKey(const Key('rideTimeTile')));
     await tester.pumpAndSettle();

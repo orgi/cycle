@@ -902,7 +902,8 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     source for both — `RideMap` draws its `runs`, the profile paints its `bands` as a
     hard-edged gradient over distance (`LineChartGradientArea.wholeChart` for the line, so
     stops are metres / chart width; the area's gradient spans first…last height). Change the
-    colouring there, not in one view. The selection dot is white/black on both. A map tap
+    colouring there, not in one view (the home screen's RIDE profile uses
+    `profileSpeedBands`, beside it, since 0.23.0). The selection dot is white/black on both. A map tap
     (`model.tapStream`) selects the nearest track point within 30 px (`meterPerPixel` of the
     tap's projection), beside the track clears. On the map the selection is the in-place
     `LivePositionMarker` (moved every frame while dragging; a removed/re-added marker goes
@@ -1644,6 +1645,44 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     `integration_test/route_weather_test.dart` (demo route, tile added in the editor, an
     Open-Meteo answer through the real client, the 0.02° request, the sheet, a later
     departure, the follow menu). Not yet seen on a phone.
+
+* **Combined tiles, and the RIDE profile's header** (0.23.0; asked for "to reduce the number
+  of widgets needed"). All old tiles stay; these are added.
+  * **AVG/MAX** (`HomeTile.avgMaxSpeed`, id `avg_max`): both on one value line
+    (`MapStat.more`, a `MapStatPart` after a "/"), **one decimal** (AVG and MAX have two: at
+    two the pair shrank to ~75 % in a third of a row), the unit as the label line's `detail`.
+  * **AIR** (`HomeTile.tempWind`, id `temp_wind`): TEMP's value, then WIND's (a `MapStatPart`
+    in the wind colour, arrow or compass word trailing) from the same `currentWeatherProvider`
+    — TEMP, WIND and AIR together cost one request; a tap opens the weather sheet. **Labelled
+    AIR, not WEATHER:** the "Open-Meteo" credit (CC BY, next to the data) shares the label
+    line, and beside a 7-letter label it scaled to ~0.55 in a third of a 411 dp row; WEATHER
+    is the route forecast's label too.
+  * `MapStat`'s label scales down (leaving `_minDetail` 30 dp to a detail) instead of
+    overflowing — "AVG/MAX" overflowed a 320 px row in the widget tests' font.
+  * **RIDE profile** (`ElevationProfileStrip.stats`): ELEV (shown before a ride too), CLIMB
+    and GRADE in the header, one line scaled down as a whole (strip 88 dp instead of 76);
+    high/low labels at the chart's right for both profiles. **Speed colours:** each live
+    `ProfilePoint` carries `speedMps`, the mean of the fused speeds since the point before
+    (`ElevationProfileBuilder`; merged weighted by fix count when it halves), and
+    `profileSpeedBands` (`track_segments.dart`, beside `RideSpeedTrack.bands` — one place for
+    the colouring) turns them into the ride details' bands (`buildTrackRuns` +
+    `speedColorArgb`). A route's profile has no speeds and keeps the theme colour.
+  * **Gradient** (`GradeMeter`, `elevation.dart` → `RideElevation.gradePercent` →
+    `RideMetrics.gradePercent`): least-squares slope of the **raw** GPS height over distance
+    for the last **150 m**, shown from 90 m, whole percent, changed only once the slope is
+    0.8 % away from the shown value; fed only moving (≥ 0.3 m/s, like the climb) and only
+    with growing distance, so a stop keeps it; only during a ride. Chosen on the A33 backup
+    (`~/cycle-backups/a33_20261014_post_upgrade.sqlite`): against a reference profile
+    averaged from 54 rides of one commute, the error (median / one in ten) was 3.7 / 12 % over
+    50 m, 1.8 / 6 % over 100 m, 1.3 / 4.3 % over 150 m, 1.0 / 3.3 % over 200 m; without the
+    hysteresis the shown value changed every 2.5 s, with it every 5 s. Those heights are
+    whole metres (before 0.9.0's NMEA heights); re-run such a replay on newer rides, or look
+    at the iPhone's, before shortening the window.
+  * Tests: unit (`GradeMeter`, the builder's speeds and `RideElevation` in `elevation_test`,
+    `profileSpeedBands` in `track_segments_test`), widget (AVG/MAX, AIR and the RIDE header +
+    speed colours in `home_overlay_test`, incl. 320 px screens), GUI (`home_layout_test`: AVG/MAX
+    added, a 20 % hill then flat — GRADE 20 then 0, the profile in 18 km/h's colour;
+    `wind_test`: AIR beside WIND, same request, same arrow). Not yet seen on a phone.
 
 ## Known gotchas
 

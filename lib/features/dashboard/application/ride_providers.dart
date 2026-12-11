@@ -595,6 +595,7 @@ class RideController extends Notifier<RideMetrics> {
         speedFromSensor: fromSensor,
         elevationMeters: _altitude.value,
         climbMeters: _elevation.climbMeters,
+        gradePercent: _elevation.gradePercent,
         elevationProfile: _elevation.profile);
     // A battery test's simulated ride is never saved as a ride (it writes its
     // points to its own scratch database).

@@ -842,7 +842,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
                   },
                 // The temperature's time, source and licence.
                 HomeTile.temperature ||
-                HomeTile.wind =>
+                HomeTile.wind ||
+                HomeTile.tempWind =>
                   () => unawaited(showWeatherInfo(context)),
                 // The forecast along the route, stop by stop.
                 HomeTile.routeWeather => () =>

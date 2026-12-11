@@ -11,6 +11,7 @@ import 'package:cycle/core/sensors/sensor_service.dart';
 import 'package:cycle/core/services/bike_profiles/bike_profiles_state.dart';
 import 'package:cycle/features/dashboard/application/ride_providers.dart';
 import 'package:cycle/features/map/application/home_layout_providers.dart';
+import 'package:cycle/features/map/presentation/elevation_profile_strip.dart';
 import 'package:cycle/features/map/presentation/home_overlay.dart';
 import 'package:cycle/features/map/presentation/time_stat.dart';
 import 'package:cycle/features/routing/application/follow_route_providers.dart';
@@ -19,6 +20,7 @@ import 'package:cycle/features/routing/domain/route_navigator.dart';
 import 'package:cycle/features/sensors/application/sensor_providers.dart';
 import 'package:cycle/features/settings/application/bike_profile_providers.dart';
 import 'package:cycle/features/settings/application/settings_providers.dart';
+import 'package:cycle/features/tracks/presentation/widgets/speed_color.dart';
 import 'package:cycle/core/weather/open_meteo.dart';
 import 'package:cycle/features/weather/application/weather_providers.dart';
 import 'package:cycle/features/weather/application/wind_providers.dart';
@@ -619,24 +621,90 @@ void main() {
   });
 
   group('elevation profiles', () {
+    // 3 km up at 9 km/h, 2 km down at 45 km/h.
     final ride = RideMetrics.zero().copyWith(
+      elevationMeters: 571.6,
       climbMeters: 85,
+      gradePercent: -3,
       elevationProfile: ElevationProfile([
         for (var i = 0; i <= 50; i++)
-          ProfilePoint(i * 100.0, 500 + (i < 30 ? i * 3.0 : 90 - (i - 30))),
+          ProfilePoint(i * 100.0, 500 + (i < 30 ? i * 3.0 : 90 - (i - 30)),
+              speedMps: (i < 30 ? 9 : 45) / 3.6),
       ]),
     );
     const rideRow = HomeLayout(top: [], bottom: [
       [HomeTile.rideProfile]
     ]);
+    String text(WidgetTester tester, String key) =>
+        tester.widget<Text>(find.byKey(Key(key))).data!;
+    ProfilePainter painter(WidgetTester tester) => tester
+        .widget<CustomPaint>(find.byKey(const Key('elevationProfileChart')))
+        .painter! as ProfilePainter;
 
-    testWidgets('the ride\'s: climb so far, lowest and highest point',
-        (tester) async {
+    testWidgets(
+        'the ride\'s: height, climb and gradient on top; the profile in the '
+        'speed colours, its lowest and highest point', (tester) async {
       await pump(tester, layout: rideRow, ride: ride);
       expect(find.text('RIDE'), findsOneWidget);
-      expect(find.text('↑ 85 m'), findsOneWidget);
+      expect(find.text('ELEV'), findsOneWidget);
+      expect(text(tester, 'rideProfileElev'), '572');
+      expect(find.text('CLIMB'), findsOneWidget);
+      expect(text(tester, 'rideProfileClimb'), '85');
+      expect(find.text('GRADE'), findsOneWidget);
+      expect(text(tester, 'rideProfileGrade'), '-3');
+      expect(find.text('%'), findsOneWidget);
+      expect(find.text('m'), findsNWidgets(2));
       expect(find.text('500'), findsOneWidget);
       expect(find.text('590'), findsOneWidget);
+      // Red up, blue down — the ride details' colours.
+      final bands = painter(tester).speedBands;
+      expect(bands.first.argb, speedColorArgb(9));
+      expect(bands.last.argb, speedColorArgb(45));
+      expect(bands.last.toMeters, 5000);
+      // Feet with imperial units.
+      await container
+          .read(settingsProvider.notifier)
+          .update(const AppSettings(units: UnitSystem.imperial));
+      await tester.pumpAndSettle();
+      expect(text(tester, 'rideProfileElev'), '1875');
+      expect(text(tester, 'rideProfileClimb'), '279');
+      expect(find.text('ft'), findsNWidgets(2));
+    });
+
+    testWidgets('before a ride: the height already; no gradient yet',
+        (tester) async {
+      await pump(tester,
+          layout: rideRow,
+          ride: const RideMetrics.zero().copyWith(elevationMeters: 612.4));
+      expect(text(tester, 'rideProfileElev'), '612');
+      expect(text(tester, 'rideProfileClimb'), '0');
+      expect(text(tester, 'rideProfileGrade'), '—');
+      expect(find.text('%'), findsNothing);
+      expect(find.text('Starts with the ride'), findsOneWidget);
+      // No height yet either: dashes, no units.
+      await tester.pumpWidget(const SizedBox());
+      await pump(tester, layout: rideRow, ride: const RideMetrics.zero());
+      expect(text(tester, 'rideProfileElev'), '—');
+      expect(find.text('m'), findsOneWidget); // CLIMB's
+    });
+
+    testWidgets('on a narrow phone the header gets smaller, never cut',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pump(tester, layout: rideRow, ride: ride);
+      final grade = tester.renderObject<RenderParagraph>(find.descendant(
+          of: find.byKey(const Key('rideProfileGrade')),
+          matching: find.byType(RichText)));
+      expect(grade.didExceedMaxLines, isFalse);
+      final header = find.ancestor(
+          of: find.byKey(const Key('rideProfileGrade')),
+          matching: find.byType(FittedBox));
+      final row = tester.renderObject<RenderBox>(
+          find.descendant(of: header, matching: find.byType(Row)).first);
+      expect(row.size.width, greaterThan(tester.getSize(header).width));
+      expect(tester.takeException(), isNull);
     });
 
     final route = FollowRoute.fromGpxPoints('Alps', [
@@ -721,6 +789,156 @@ void main() {
       expect(find.text('WEATHER'), findsOneWidget);
       await tester.tap(find.byKey(const Key('routeWeatherTile')));
       expect(tapped, [HomeTile.routeWeather]);
+    });
+  });
+
+  group('AVG/MAX tile', () {
+    // DIST and AVG/MAX: one tile less than DIST, AVG, MAX.
+    final avgMax = HomeLayout.standard
+        .replace(const TilePos(bottom, 1, 1), HomeTile.avgMaxSpeed)
+        .remove(const TilePos(bottom, 1, 2));
+    final riding = metrics.copyWith(
+        avgSpeedMps: 23.44 / 3.6, maxSpeedMps: 41.26 / 3.6);
+
+    testWidgets('both speeds, one decimal; the unit on the label line',
+        (tester) async {
+      await pump(tester, layout: avgMax, ride: riding);
+      final tile = find.byKey(const Key('avgMaxTile'));
+      Finder inTile(String t) =>
+          find.descendant(of: tile, matching: find.text(t));
+      expect(inTile('AVG/MAX'), findsOneWidget);
+      expect(inTile('23.4'), findsOneWidget);
+      expect(inTile('/'), findsOneWidget);
+      expect(inTile('41.3'), findsOneWidget);
+      expect(
+          find.descendant(
+              of: tile, matching: find.byKey(const Key('mapStatDetail'))),
+          findsOneWidget);
+      expect(inTile('km/h'), findsOneWidget);
+      // AVG before MAX, on one line.
+      expect(tester.getCenter(inTile('23.4')).dx,
+          lessThan(tester.getCenter(inTile('41.3')).dx));
+      expect(tester.getCenter(inTile('23.4')).dy,
+          tester.getCenter(inTile('41.3')).dy);
+      await container
+          .read(settingsProvider.notifier)
+          .update(const AppSettings(units: UnitSystem.imperial));
+      await tester.pumpAndSettle();
+      expect(inTile('14.6'), findsOneWidget);
+      expect(inTile('25.6'), findsOneWidget);
+      expect(inTile('mph'), findsOneWidget);
+    });
+
+    testWidgets('three tiles in a row of a narrow phone: smaller, never cut',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pump(tester,
+          layout: HomeLayout.standard
+              .replace(const TilePos(bottom, 1, 1), HomeTile.avgMaxSpeed),
+          ride: riding);
+      expect(find.text('41.3'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('AIR tile (temperature + wind)', () {
+    final airLayout = HomeLayout.standard
+        .replace(const TilePos(bottom, 1, 2), HomeTile.tempWind);
+    final at = DateTime.utc(2026, 12, 10, 8, 0);
+    final tile = find.byKey(const Key('tempWindTile'));
+    Finder inTile(String t) => find.descendant(of: tile, matching: find.text(t));
+
+    Future<void> show(WidgetTester tester,
+        {double? tempC = 4.6,
+        double? kmh = 20,
+        double from = 90,
+        double? heading = 90,
+        VoidCallback? Function(HomeTile tile)? onTileTap}) async {
+      await tester.pumpWidget(const SizedBox());
+      await pump(tester,
+          layout: airLayout,
+          overrides: [
+            currentWeatherProvider.overrideWith(() => _Weather(
+                tempC == null
+                    ? const WeatherState(WeatherStatus.loading)
+                    : WeatherState(
+                        WeatherStatus.ready,
+                        CurrentWeather(
+                            time: at,
+                            temperatureC: tempC,
+                            windKmh: kmh,
+                            windFromDegrees: kmh == null ? null : from)))),
+            travelHeadingProvider.overrideWith(() => _Heading(heading)),
+          ],
+          onTileTap: onTileTap);
+    }
+
+    Color windColor(WidgetTester tester) =>
+        tester.widget<Text>(inTile('20')).style!.color!;
+    WindArrow arrow(WidgetTester tester) =>
+        tester.widget<WindArrow>(find.byKey(const Key('airWindArrow')));
+
+    testWidgets(
+        'the temperature, then the wind as WIND shows it; one credit; a tap '
+        'is for the details', (tester) async {
+      final tapped = <HomeTile>[];
+      await show(tester, onTileTap: (t) => () => tapped.add(t));
+      expect(inTile('AIR'), findsOneWidget);
+      expect(inTile('Open-Meteo'), findsOneWidget);
+      expect(inTile('5'), findsOneWidget);
+      expect(inTile('°C'), findsOneWidget);
+      expect(inTile('20'), findsOneWidget);
+      expect(inTile('km/h'), findsOneWidget);
+      // Riding east into an easterly: red, the arrow at the rider.
+      expect(windColor(tester), kHeadwindColor);
+      expect(arrow(tester).degrees, 180);
+      expect(arrow(tester).color, kHeadwindColor);
+      expect(tester.getCenter(inTile('5')).dx,
+          lessThan(tester.getCenter(inTile('20')).dx));
+      await tester.tap(tile);
+      expect(tapped, [HomeTile.tempWind]);
+    });
+
+    testWidgets('from behind green; standing: where it comes from',
+        (tester) async {
+      await show(tester, from: 270, heading: 90);
+      expect(windColor(tester), kTailwindColor);
+      expect(arrow(tester).degrees, 0);
+      await show(tester, from: 266, heading: null);
+      expect(find.byKey(const Key('airWindArrow')), findsNothing);
+      expect(find.byKey(const Key('airWindFrom')), findsOneWidget);
+      expect(inTile('W'), findsOneWidget);
+      expect(windColor(tester), kCalmWindColor);
+    });
+
+    testWidgets('no wind in the answer: the temperature alone; nothing yet: '
+        'a dash, the credit still there', (tester) async {
+      await show(tester, kmh: null, tempC: -3.4);
+      expect(inTile('-3'), findsOneWidget);
+      expect(inTile('km/h'), findsNothing);
+      await show(tester, kmh: null, tempC: null);
+      expect(inTile('—'), findsOneWidget);
+      expect(inTile('°C'), findsNothing);
+      expect(inTile('Open-Meteo'), findsOneWidget);
+    });
+
+    testWidgets('three tiles in a row of a narrow phone: smaller, never cut',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await show(tester);
+      final credit = tester.renderObject<RenderParagraph>(find.descendant(
+          of: find.descendant(
+              of: tile, matching: find.byKey(const Key('mapStatDetail'))),
+          matching: find.byType(RichText)));
+      expect(credit.didExceedMaxLines, isFalse);
+      // Scaled down to fit, still as tall as DIST beside it.
+      expect(tester.getSize(tile).height,
+          tester.getSize(tileAt(bottom, 1, 0)).height);
+      expect(tester.takeException(), isNull);
     });
   });
 
