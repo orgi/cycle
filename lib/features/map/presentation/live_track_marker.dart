@@ -235,6 +235,7 @@ class LivePositionMarker extends Marker<Object> {
   LivePositionMarker({
     required this.fillColor,
     required this.strokeColor,
+    this.haloColor = 0,
     this.radius = 2.2,
     this.strokeWidth = 0.8,
     super.zoomlevelRange,
@@ -242,6 +243,11 @@ class LivePositionMarker extends Marker<Object> {
 
   int fillColor;
   int strokeColor;
+
+  /// A ring around the stroke, 1.5 times as wide; 0 (transparent) draws
+  /// none. A dark one keeps the dot readable over the rain radar, whose
+  /// light blue is close to the dark style's cyan dot.
+  int haloColor;
   final double radius;
   final double strokeWidth;
 
@@ -280,6 +286,10 @@ class LivePositionMarker extends Marker<Object> {
     final x = p.x - renderContext.reference.x;
     final y = p.y - renderContext.reference.y;
     final canvas = renderContext.canvas;
+    if (haloColor != 0) {
+      canvas.drawCircle(x, y, _radiusPx + _strokePx * 2,
+          UiPaint.fill(color: haloColor));
+    }
     canvas.drawCircle(x, y, _radiusPx, UiPaint.fill(color: fillColor));
     if (_strokePx > 0) {
       canvas.drawCircle(x, y, _radiusPx,

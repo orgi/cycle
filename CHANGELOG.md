@@ -8,6 +8,14 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-11
+
+### Changed
+- Rain radar: the rain is drawn as a smooth field that fades out at its edges, instead of
+  1 km squares.
+- Rain radar: the colours are more see-through, so the streets stay visible even under a
+  downpour, and the location dot gets a dark ring while the radar is on.
+
 ## [0.19.0] - 2026-12-10
 
 ### Added
@@ -889,7 +897,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.19.1...HEAD
+[0.19.1]: https://github.com/orgi/cycle/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/orgi/cycle/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/orgi/cycle/compare/v0.17.2...v0.18.0
 [0.17.2]: https://github.com/orgi/cycle/compare/v0.17.1...v0.17.2

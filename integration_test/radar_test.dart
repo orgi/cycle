@@ -2,6 +2,8 @@ import 'package:cycle/app.dart';
 import 'package:cycle/core/radar/laea_projection.dart';
 import 'package:cycle/core/radar/radar_source.dart';
 import 'package:cycle/features/dashboard/application/ride_providers.dart';
+import 'package:cycle/features/map/presentation/live_track_marker.dart';
+import 'package:cycle/features/map/presentation/map_screen.dart';
 import 'package:cycle/features/radar/application/radar_providers.dart';
 import 'package:cycle/features/settings/application/settings_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -68,6 +70,11 @@ void main() {
       // Off by default: no radar, no downloads.
       expect(find.byKey(const Key('radarCredit')), findsNothing);
       expect(requests, isEmpty);
+      // The map screen's location dot (drawn on the map, not a widget).
+      final dot =
+          (tester.state(find.byType(MapScreen)) as dynamic).locationDot
+              as LivePositionMarker;
+      expect(dot.haloColor, 0, reason: 'no ring without the radar');
 
       // Switch it on from the app bar's layers menu.
       await tester.tap(find.byKey(const Key('mapLayersMenu')));
@@ -75,6 +82,8 @@ void main() {
       await tester.tap(find.byKey(const Key('radarToggleItem')));
       await tester.pumpAndSettle();
       expect((await settings.load()).radarOverlay, isTrue);
+      // A dark ring keeps the dot readable over the rain's colours.
+      expect(dot.haloColor, 0xFF000000);
 
       // The newest frame's header, then only the tile around Monaco, then the
       // picture (drawn off the UI thread).
@@ -108,6 +117,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(picture, findsNothing);
       expect(find.byKey(const Key('radarCredit')), findsNothing);
+      expect(dot.haloColor, 0);
       expect((await settings.load()).radarOverlay, isFalse);
     },
   );

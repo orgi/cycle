@@ -79,7 +79,19 @@ class _MapScreenState extends ConsumerState<MapScreen>
   late final LivePositionMarker _me = LivePositionMarker(
     fillColor: _accents.me,
     strokeColor: _accents.meStroke,
+    haloColor: _dotHalo(ref.read(settingsProvider).radarOverlay),
   );
+
+  /// The location dot, for the GUI tests: it's drawn on the map's canvas,
+  /// not a widget they can find.
+  @visibleForTesting
+  LivePositionMarker get locationDot => _me;
+
+  /// A dark ring around the location dot while the rain radar is on: its
+  /// light blue is close to the dark style's cyan dot, and its bright colours
+  /// to the dot's white edge.
+  static int _dotHalo(bool radar) => radar ? 0xFF000000 : 0;
+
   CircleMarker? _ghostMarker;
   // The followed route (a custom dashed-arrow marker, pixel-spaced + correctly
   // rotated).
@@ -662,6 +674,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
       next.whenData((resumableId) {
         if (resumableId != null) _offerResume(resumableId);
       });
+    });
+
+    ref.listen(settingsProvider.select((s) => s.radarOverlay), (_, radar) {
+      _me.haloColor = _dotHalo(radar);
+      _markers.requestRepaint();
     });
 
     // Recolour the overlays when the colour scheme changes (the map itself

@@ -1,7 +1,10 @@
+import 'dart:ui' as ui;
+
 import 'package:cycle/features/map/presentation/live_track_marker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mapsforge_flutter_core/model.dart';
 import 'package:mapsforge_flutter_core/projection.dart';
+import 'package:mapsforge_flutter_renderer/ui.dart';
 
 void main() {
   // ~1 m steps near Munich.
@@ -97,5 +100,63 @@ void main() {
     final m = marker();
     final box = const BoundingBox(48, 11, 49, 12);
     expect(m.shouldPaint(box, 16), isTrue);
+  });
+
+  group('location dot', () {
+    const side = 64;
+
+    /// The dot drawn at zoom 16 in the middle of a 64 px canvas, and the
+    /// pixels of the row through its centre, from the centre outwards.
+    Future<List<int>> rowOutwards(LivePositionMarker dot) async {
+      final projection = PixelProjection(16);
+      final position = at();
+      final p = projection.latLonToPixel(position);
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      dot.position = position;
+      dot.render(
+        UiRenderContext(
+          canvas: UiCanvas(canvas, const ui.Size(64, 64)),
+          reference: Mappoint(p.x - side / 2, p.y - side / 2),
+          projection: projection,
+        ),
+      );
+      final image = await recorder.endRecording().toImage(side, side);
+      final bytes = (await image.toByteData())!;
+      image.dispose();
+      const y = side ~/ 2;
+      return [
+        for (var x = side ~/ 2; x < side; x++)
+          bytes.getUint32((y * side + x) * 4), // RGBA
+      ];
+    }
+
+    int alpha(int rgba) => rgba & 0xFF;
+    int red(int rgba) => rgba >>> 24;
+
+    testWidgets('a halo is a dark ring outside the white edge', (t) async {
+      await t.runAsync(() async {
+        LivePositionMarker dot({int halo = 0}) => LivePositionMarker(
+          fillColor: 0xFF00E5FF,
+          strokeColor: 0xFFFFFFFF,
+          haloColor: halo,
+        );
+        final plain = await rowOutwards(dot());
+        final ringed = await rowOutwards(dot(halo: 0xFF000000));
+        final edge = plain.lastIndexWhere((c) => alpha(c) > 0);
+        final outer = ringed.lastIndexWhere((c) => alpha(c) > 0);
+        expect(edge, greaterThan(2));
+        // The white edge is where it was…
+        expect(red(plain[edge - 1]), greaterThan(200));
+        expect(ringed.sublist(0, edge), plain.sublist(0, edge));
+        // …and beyond it, a dark opaque ring; nothing there without one.
+        expect(outer, greaterThan(edge + 1));
+        for (var x = edge + 1; x < outer; x++) {
+          expect(alpha(ringed[x]), 0xFF, reason: 'pixel $x');
+          expect(red(ringed[x]), lessThan(40), reason: 'pixel $x');
+          expect(alpha(plain[x]), 0, reason: 'pixel $x');
+        }
+      });
+    });
   });
 }

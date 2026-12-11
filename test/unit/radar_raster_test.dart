@@ -84,28 +84,140 @@ void main() {
     expect(rgba(out, 5, side ~/ 2), colourOf(kRadarNoData));
   });
 
-  test('every pixel shows the radar pixel under its centre', () {
-    // Exact per-pixel projection against the interpolated one: they may
-    // only differ right at a radar pixel's edge.
-    final out = rasterizeRadar(job(frame));
-    final rnd = math.Random(7);
-    var checked = 0;
-    for (var n = 0; n < 2000; n++) {
-      final x = rnd.nextInt(side), y = rnd.nextInt(side);
-      final mx = left + (x + 0.5) * pixelSize, my = top + (y + 0.5) * pixelSize;
-      final lon = mx / mapSize * 360 - 180;
-      final lat = 90 -
-          360 / math.pi * math.atan(math.exp(-(0.5 - my / mapSize) * 2 * math.pi));
-      final (px, py) = opera.projection.forward(lat, lon);
-      final col = px / 1000, row = -py / 1000;
-      final edge = (col - col.round()).abs() < 0.02 ||
-          (row - row.round()).abs() < 0.02;
-      if (edge) continue;
-      expect(rgba(out, x, y), colourOf(synthetic(col.floor(), row.floor())),
-          reason: 'pixel $x,$y');
-      checked++;
+  /// The exact radar column/row (continuous; a pixel's centre is at +0.5)
+  /// under picture pixel [x], [y] of a picture starting at [left0].
+  (double, double) colRowOf(
+    int x,
+    int y, {
+    double? left0,
+    double size = pixelSize,
+  }) {
+    final mx = (left0 ?? left) + (x + 0.5) * size;
+    final my = top + (y + 0.5) * size;
+    final lon = mx / mapSize * 360 - 180;
+    final lat =
+        90 -
+        360 /
+            math.pi *
+            math.atan(math.exp(-(0.5 - my / mapSize) * 2 * math.pi));
+    final (px, py) = opera.projection.forward(lat, lon);
+    return (px / 1000, -py / 1000);
+  }
+
+  RadarFrame frameOf(int Function(int, int) f, {int tile = munichTile}) =>
+      RadarFrame(
+        time: frame.time,
+        image: opera,
+        tiles: {RadarTileKey(0, tile): tileOf(tile, f)},
+      );
+
+  test('a smooth field: each pixel blends the radar pixels around it', () {
+    // Rain rising 1.5 dBZ a radar pixel eastwards and 0.5 southwards. The
+    // blend of the four radar pixels around a point gives such a field
+    // exactly; taking the one under it (0.18.0) was off by up to 1 dBZ, in
+    // 1 km squares.
+    double field(double col, double row) =>
+        20 + (col - 2057) * 1.5 + (row - 2851) * 0.5;
+    final out = rasterizeRadar(
+      job(frameOf((c, r) => radarLevelOf(field(c.toDouble(), r.toDouble())))),
+    );
+    final ramp = radarRgbaRamp();
+    for (var y = 0; y < side; y += 3) {
+      for (var x = 0; x < side; x += 3) {
+        final (col, row) = colRowOf(x, y);
+        // Radar pixel centres are at +0.5.
+        final i = radarRampIndexOf(field(col - 0.5, row - 0.5));
+        final got = rgba(out, x, y);
+        // Within 0.2 dBZ.
+        final near = [
+          for (var j = i - 2; j <= i + 2; j++)
+            ramp.sublist(j * 4, j * 4 + 4).toString(),
+        ];
+        expect(near, contains(got.toString()), reason: 'pixel $x,$y');
+      }
     }
-    expect(checked, greaterThan(1800));
+  });
+
+  test(
+    'the rain ends softly, between a radar pixel with rain and one without',
+    () {
+      // Light rain (15 dBZ) from column 2067 on; drawn at 25 m a picture pixel.
+      const fine = 1.0;
+      final out = rasterizeRadar(
+        RadarRasterJob.of(
+          frameOf((c, r) => c >= 2067 ? radarLevelOf(15) : kRadarNoEcho),
+          0,
+          mapSize: mapSize,
+          left: mercX(11.58) - side / 2 * fine,
+          top: top,
+          pixelSize: fine,
+          width: side,
+          height: side,
+        ),
+      );
+      final full = radarRgbaTable()[radarLevelOf(15) * 4 + 3];
+      const y = 100;
+      final alphas = [for (var x = 0; x < side; x++) rgba(out, x, y)[3]];
+      // Never less opaque eastwards; from nothing to the full colour…
+      for (var x = 1; x < side; x++) {
+        expect(alphas[x], greaterThanOrEqualTo(alphas[x - 1]), reason: 'x $x');
+      }
+      expect(alphas.first, 0);
+      expect(alphas.last, full);
+      // …over several pixels, starting faint (no colour jumps in at 40 %).
+      expect(
+        alphas.where((a) => a > 0 && a < full / 2).length,
+        greaterThanOrEqualTo(2),
+      );
+      // Between the two radar pixels' centres.
+      for (var x = 0; x < side; x++) {
+        final col = colRowOf(
+          x,
+          y,
+          left0: mercX(11.58) - side / 2 * fine,
+          size: fine,
+        ).$1;
+        if (col < 2066.5) expect(alphas[x], 0, reason: 'x $x');
+        if (col > 2067.5) expect(alphas[x], full, reason: 'x $x');
+      }
+    },
+  );
+
+  test("a neighbouring tile that isn't loaded doesn't fade the rain", () {
+    // Rain over the whole tile, whose western edge is column 2048; the tile
+    // west of it isn't loaded.
+    final left0 = left - 600;
+    final out = rasterizeRadar(
+      RadarRasterJob.of(
+        frameOf((c, r) => radarLevelOf(40)),
+        0,
+        mapSize: mapSize,
+        left: left0,
+        top: top,
+        pixelSize: pixelSize,
+        width: side,
+        height: side,
+      ),
+    );
+    var inside = 0, outside = 0;
+    for (var y = 0; y < side; y += 5) {
+      for (var x = 0; x < side; x += 2) {
+        final col = colRowOf(x, y, left0: left0).$1;
+        if (col >= 2048.02) {
+          expect(
+            rgba(out, x, y),
+            colourOf(radarLevelOf(40)),
+            reason: 'pixel $x,$y',
+          );
+          inside++;
+        } else if (col < 2047.48) {
+          expect(rgba(out, x, y), [0, 0, 0, 0], reason: 'pixel $x,$y');
+          outside++;
+        }
+      }
+    }
+    expect(inside, greaterThan(100));
+    expect(outside, greaterThan(100));
   });
 
   test('a tile not loaded draws nothing', () {

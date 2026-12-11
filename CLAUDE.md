@@ -1392,6 +1392,26 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     coarser) and only those tiles are range-fetched. Samples are packed to a byte
     (`radarLevelOf`: NaN = covered/no echo → 0, fill -9999000 = no coverage → 255, else
     0.5 dBZ steps). Drawn from 10 dBZ; no coverage is a faint grey.
+  * **Smooth, see-through picture** (0.19.1; the rider found 0.18's 1 km squares ugly and
+    lost the location under heavy rain). `rasterizeRadar` blends the **four radar pixels
+    around** each picture pixel (bilinear, in dBZ, centres at +0.5) — taking the one under
+    it drew the squares. No echo counts as `kRadarNoEchoDbz` (0) in the blend, so rain
+    ends between a wet and a dry pixel, and `radarFadeOf` fades it in over 10-12 dBZ (soft
+    edge, no hard line); outside the coverage is grey where those pixels are the majority;
+    a pixel in a tile not loaded doesn't count (no fade at a tile edge). The picture is
+    always as fine as `_maxImageSide` (1024) allows — ~2 map px a picture pixel; 0.18 drew
+    3 picture pixels a radar pixel and let the GPU scale it up. Cost: the needed radar
+    pixels are unpacked into a window once, each picture pixel reads four slots and one
+    entry of `radarRgbaRamp` (premultiplied, every 0.1 dBZ, fade baked in), the position
+    steps linearly along a 16 px block — ~25 ms for 461 × 1024 px with every other pixel
+    raining on the dev PC (AOT; first try was 100 ms), dry pixels skipped early. Colours are
+    at most `kRadarMaxAlpha` (65 %; 0.18 had up to 90 %) so streets show through, and the
+    location dot gets a dark ring while the radar is on (`LivePositionMarker.haloColor`,
+    `map_screen` `_dotHalo`): the dark style's cyan dot is close to light rain's blue.
+    Tests: `radar_raster_test` (an affine field reproduced exactly, the soft edge, a missing
+    neighbour tile — mutation-checked: nearest neighbour, no fade, missing = no echo),
+    `radar_palette_test` (ramp, max alpha), the ring in `live_track_marker_test` (rendered)
+    and `radar_test` (on/off). Not yet looked at on a screen with real rain.
   * **Projection:** ellipsoidal Lambert azimuthal equal-area (`LaeaProjection`, Snyder),
     GeoKeys: centre 55° N 10° E, FE 1 950 000, FN -2 100 000, WGS 84; model origin (0, 0)
     at the top-left. Checked against EPSG Guidance Note 7-2's worked example (to the cm)

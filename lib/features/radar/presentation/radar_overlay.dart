@@ -33,12 +33,9 @@ class RadarOverlay extends ConsumerStatefulWidget {
   ConsumerState<RadarOverlay> createState() => _RadarOverlayState();
 }
 
-/// An image picture pixel is at most this many map pixels…
+/// The picture is at most this many pixels on a side (~4 MB): about two map
+/// pixels a picture pixel on a phone, since it spans two screens each way.
 const int _maxImageSide = 1024;
-
-/// …and a radar pixel spans about this many picture pixels when zoomed in
-/// (the map smooths the rest when scaling the image up).
-const double _pixelsPerRadarPixel = 3;
 
 class _RadarOverlayState extends ConsumerState<RadarOverlay> {
   _Picture? _picture;
@@ -132,13 +129,11 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
         // a new frame, which plans again.
         return;
       }
-      final cellMeters = plan.frame.image.pixelSizeXOf(level);
-      var pixelSize = math.max(
+      // As fine as the size limit allows at every zoom: the radar is a
+      // smooth field now, and a coarse picture scaled up would show its
+      // pixels at the rain's edge.
+      final pixelSize = math.max(
         1.0,
-        cellMeters / plan.metersPerMapPixel / _pixelsPerRadarPixel,
-      );
-      pixelSize = math.max(
-        pixelSize,
         math.max(plan.rect.width, plan.rect.height) / _maxImageSide,
       );
       final width = (plan.rect.width / pixelSize).ceil();

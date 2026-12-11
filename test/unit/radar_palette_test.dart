@@ -37,10 +37,63 @@ void main() {
     }
   });
 
+  test('see-through: the map stays readable under any rain', () {
+    for (final (dbz, argb) in kRadarColorStops) {
+      expect(argb >>> 24, lessThanOrEqualTo(kRadarMaxAlpha), reason: '$dbz');
+    }
+    for (var level = 1; level < kRadarNoData; level++) {
+      expect(
+        radarColorOfLevel(level) >>> 24,
+        lessThanOrEqualTo(kRadarMaxAlpha),
+      );
+    }
+    // A white street under the heaviest rain keeps over a third of its
+    // contrast against a black map.
+    expect(1 - kRadarMaxAlpha / 255, greaterThan(0.33));
+  });
+
+  test('the edge fades in over the first dBZ above the threshold', () {
+    expect(radarFadeOf(kRadarNoEchoDbz), 0);
+    expect(radarFadeOf(kRadarMinDbz), 0);
+    expect(radarFadeOf(kRadarMinDbz + kRadarFadeDbz / 2), 0.5);
+    expect(radarFadeOf(kRadarMinDbz + kRadarFadeDbz), 1);
+    expect(radarFadeOf(60), 1);
+    expect(kRadarNoEchoDbz, lessThan(kRadarMinDbz));
+  });
+
+  test('the ramp: the scale every 0.1 dBZ, faded in at the edge', () {
+    final ramp = radarRgbaRamp();
+    final table = radarRgbaTable();
+    List<int> at(double dbz) {
+      final i = radarRampIndexOf(dbz) * 4;
+      return ramp.sublist(i, i + 4);
+    }
+
+    expect(ramp, hasLength(kRadarRampLength * 4));
+    expect(at(kRadarMinDbz), [0, 0, 0, 0]);
+    // Past the fade, a level's colour.
+    for (final dbz in [12.0, 25.5, 40.0, 54.5, 70.0]) {
+      final level = radarLevelOf(dbz) * 4;
+      expect(at(dbz), table.sublist(level, level + 4), reason: '$dbz');
+    }
+    expect(at(90), at(70));
+    // Halfway through the fade, half as opaque.
+    final full = radarColorOfDbz(kRadarMinDbz + kRadarFadeDbz / 2) >>> 24;
+    expect(at(kRadarMinDbz + kRadarFadeDbz / 2)[3], (full / 2).round());
+    // Never less opaque for heavier rain.
+    for (var i = 1; i < kRadarRampLength; i++) {
+      expect(
+        ramp[i * 4 + 3],
+        greaterThanOrEqualTo(ramp[i * 4 - 1]),
+        reason: 'entry $i',
+      );
+    }
+  });
+
   test('the RGBA table is premultiplied', () {
     final table = radarRgbaTable();
-    final level = radarLevelOf(32); // a stop: 0xCCFFE14D
-    final a = 0xCC;
+    final level = radarLevelOf(32); // a stop: 0x8CFFE14D
+    final a = 0x8C;
     expect(table.sublist(level * 4, level * 4 + 4), [
       (0xFF * a / 255).round(),
       (0xE1 * a / 255).round(),
