@@ -8,6 +8,18 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-11
+
+### Added
+- Weather along the followed route: a new WEATHER tile (add it in the layout editor) shows
+  rain or snow, the temperature and the wind (red against you, green from behind) where you
+  will be along the rest of the route, with a line like "Rain in 12 km · ~14:35" or "Dry to
+  the end". A tap (or "Weather along the route" in the follow menu) shows it stop by stop,
+  every 5 km. The times come from this ride's average, the route's own plan (Komoot & co.),
+  your recent rides or 25 km/h; before a ride, choose when you leave (now, in 1, 2 or 4 hours,
+  tomorrow 9:00). Forecast by Open-Meteo: only the route's points every 5 km (rounded to about
+  2 km) and their heights are sent, not your position.
+
 ## [0.20.0] - 2026-12-11
 
 ### Added
@@ -916,7 +928,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/orgi/cycle/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/orgi/cycle/compare/v0.19.2...v0.20.0
 [0.19.2]: https://github.com/orgi/cycle/compare/v0.19.1...v0.19.2
 [0.19.1]: https://github.com/orgi/cycle/compare/v0.19.0...v0.19.1

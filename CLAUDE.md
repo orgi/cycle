@@ -522,7 +522,7 @@ When installing the app using adb, NEVER uninstall the existing app to avoid dat
   drops, resuming from its `.part` file only on retry).
 * **Rain radar** (0.18.0): EUMETNET's **OPERA** European composite (CC BY 4.0, no account,
   no key), not DWD and not RainViewer — see the milestone entry for why and how.
-* **Weather (TEMP tile, 0.19.0):** **Open-Meteo**'s forecast API (no key, data CC BY 4.0,
+* **Weather (TEMP tile 0.19.0, radar snow 0.20.0, along the route 0.21.0):** **Open-Meteo**'s forecast API (no key, data CC BY 4.0,
   in Germany DWD's ICON-D2). Its free tier is **non-commercial only** ("apps that do not
   have subscriptions or advertising"; donations allowed) — it fits the store decision below
   and must be revisited together with it (paid plan, or DWD data via Bright Sky).
@@ -622,7 +622,8 @@ Store-readiness work so far: Komoot upload removed (unofficial API), iOS volume 
 (see the store-launch plan): open-source licences screen, OpenAndroMaps permission for in-app downloads, a store build
 without `MANAGE_EXTERNAL_STORAGE`, privacy policy (it must name what leaves the phone: the radar's
 512 km tiles from EUMETNET, the TEMP tile's ~2 km position + height to Open-Meteo, the radar
-snow's grid-cell centres (≥ 0.05°, where the radar sees rain in the area shown) to Open-Meteo).
+snow's grid-cell centres (≥ 0.05°, where the radar sees rain in the area shown) to Open-Meteo, the
+followed route's points every 5 km (~2 km grid) with their heights to Open-Meteo for the WEATHER tile).
 **Licence: GPL-3.0-or-later** (`LICENSE` is the verbatim FSF text, so GitHub detects it; keep
 it that way) **plus one GPL §7 additional permission in `NOTICE.md`**: app-store
 distribution (the App Store's terms add restrictions the GPL forbids; allowed as long as the
@@ -1562,6 +1563,56 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     `formatTemperature`), GUI `integration_test/weather_test.dart` (TEMP added in the
     editor, an Open-Meteo answer through the real client, the snapped request, the sheet).
     Checked on the emulator against the real API (Munich, tile + sheet).
+
+* **Weather along the followed route** (0.21.0; `lib/core/weather/hourly_forecast.dart` +
+  `lib/features/weather/domain/route_weather.dart` pure + unit-tested,
+  `route_weather_providers.dart`, `route_weather_strip.dart` / `route_weather_sheet.dart`).
+  The third weather use case (after TEMP and the radar): what the rider will meet further on.
+  * **Stops** (`routeWeatherStops`): the route's start, every 5 km and its end (an end
+    within a quarter spacing of the last stop takes its place), at most 40 (longer routes
+    spread them); each with the route's direction over ±300 m (for head/tailwind) and its
+    GPX height. Sent as `WeatherPoint`s (0.02° grid, height to 10 m, like TEMP); stops in
+    the same cell at the same height are asked once (the demo loop is one cell).
+  * **Request** (`OpenMeteoClient.forecastUri`): all stops in one, `hourly=` 7 variables
+    (temperature, precipitation, its probability, snowfall, weather code, wind speed and
+    direction), `past_hours=1`, `forecast_hours=48` (a ride planned for tomorrow),
+    `elevation=` only when every stop has a height (the lists must match).
+  * **Reading a moment** (`HourlyForecast.at`): temperature and wind interpolated (wind as a
+    vector, so 350°/10° blend to north); precipitation, probability, snowfall and code are
+    Open-Meteo's **preceding-hour** values, so a moment reads the entry ending after it (on
+    the hour: the one ending then). `wet` = ≥ 0.1 mm or ≥ 50 %; `snowy` = snowfall or a snow
+    code. `headwindKmh(bearing)` = speed × cos(from − bearing), positive into the face.
+  * **Arrival times** (`RoutePace.of`, first that applies): this ride's average once it has
+    gone 3 km (≥ 1.5 m/s); the route's own times (a timed GPX, e.g. Komoot's plan); the
+    rider's usual speed (`usualSpeedMps`: distance over moving time of the last 10 finished
+    rides ≥ 5 km, of the active bike if it has any); 25 km/h (`GhostRider`'s default).
+    **From where** (`routeWeatherFromMeters`): riding = the place on the route; not riding =
+    the start, unless on the route ≥ 1 km from either end (a loop's start is its end too —
+    `RouteNavigator` may put a rider at home at the loop's end). Not riding, the sheet offers
+    a departure (`routeDepartureProvider`, in memory: now / in 1, 2, 4 h / tomorrow 9:00).
+  * **The view** (`routeWeatherProvider`): "here" (the nearest stop's forecast, now) plus
+    every stop more than a quarter spacing ahead, re-made on a minute tick and when the
+    place on the route moves 100 m; `RouteWeatherSummary` → the tile's line ("Rain in 12 km
+    · ~14:35", "Snow now · dry in 15 km", "Rain to the end", "Dry to the end").
+  * **When it asks** (`RouteForecastController`, autoDispose — alive only while the WEATHER
+    tile or the sheet watches it): only in the foreground; at once for a new route, then
+    hourly; a failure retries after 2 min; a forecast older than 6 h is dropped (also while
+    offline). Budget: ≤ 40 locations an hour.
+  * **UI:** `HomeTile.routeWeather` (id `route_weather`, wide, shown only while following,
+    like ROUTE): bars for rain (blue) / snow (white) — faint for "likely" — the temperature
+    line with its high/low (once if they round the same), wind arrows along the bottom with
+    the route running to the right (red ≥ 8 km/h against, green from behind), "Open-Meteo"
+    in the header (CC BY). Tap, or the follow menu's "Weather along the route": the sheet
+    (a row per stop: distance, time, WMO icon, °, mm or cm · %, wind arrow with the route
+    running up, km/h; what's sent; links).
+  * Tests: unit (`hourly_forecast_test`, the route group in `open_meteo_test` with a real
+    two-point answer `test/fixtures/open_meteo/route_two_points.json`, `route_weather_test`,
+    `route_forecast_controller_test` — fake clock: one request, hourly, dedupe, offline +
+    stale, background, new route, departure, riding; mutation-checked), widget
+    (`route_weather_widgets_test`, the WEATHER group in `home_overlay_test`), GUI
+    `integration_test/route_weather_test.dart` (demo route, tile added in the editor, an
+    Open-Meteo answer through the real client, the 0.02° request, the sheet, a later
+    departure, the follow menu). Not yet seen on a phone.
 
 ## Known gotchas
 

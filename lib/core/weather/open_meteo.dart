@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import 'hourly_forecast.dart';
 import 'precip_grid.dart';
 import 'precip_type.dart';
 
@@ -132,6 +133,46 @@ class OpenMeteoClient {
     return parsePrecipSamples(await _get(precipUri(points)), points.length);
   }
 
+  /// The request for the hourly forecast at [points] (one request, a list
+  /// answer in order): from the hour before now for [hours] hours. With the
+  /// points' heights only if every point has one (the lists must match).
+  Uri forecastUri(List<WeatherPoint> points, {required int hours}) {
+    final heights = points.every((p) => p.elevationMeters != null);
+    return _base.replace(
+      queryParameters: {
+        'latitude': points.map((p) => p.latitude.toStringAsFixed(2)).join(','),
+        'longitude':
+            points.map((p) => p.longitude.toStringAsFixed(2)).join(','),
+        if (heights)
+          'elevation':
+              points.map((p) => p.elevationMeters!.round().toString()).join(','),
+        'hourly': forecastVariables,
+        'past_hours': '1',
+        'forecast_hours': '$hours',
+        'timeformat': 'unixtime',
+        'timezone': 'GMT',
+      },
+    );
+  }
+
+  /// 7 variables (more than 10 would count as more than one call).
+  static const forecastVariables =
+      'temperature_2m,precipitation,precipitation_probability,snowfall,'
+      'weather_code,wind_speed_10m,wind_direction_10m';
+
+  /// The hourly forecasts at [points], in the same order. Throws
+  /// [WeatherUnavailable] when there's no usable answer.
+  Future<List<HourlyForecast>> hourlyForecasts(
+    List<WeatherPoint> points, {
+    required int hours,
+  }) async {
+    if (points.isEmpty) return const [];
+    return parseHourlyForecasts(
+      await _get(forecastUri(points, hours: hours)),
+      points.length,
+    );
+  }
+
   /// The answer's body, read as UTF-8 whatever the headers say ("°C").
   Future<String> _get(Uri uri) async {
     final http.Response response;
@@ -196,6 +237,68 @@ PrecipSample _precipSampleOf(Map<String, dynamic> entry) {
     temperatureC: (current['temperature_2m'] as num).toDouble(),
     dewPointC: (current['dew_point_2m'] as num).toDouble(),
     weatherCode: (current['weather_code'] as num?)?.toInt(),
+  );
+}
+
+/// Reads Open-Meteo's answer to [OpenMeteoClient.forecastUri] for [count]
+/// points: a list, or one object for a single point. Throws
+/// [WeatherUnavailable] for anything unexpected.
+List<HourlyForecast> parseHourlyForecasts(String body, int count) {
+  try {
+    final json = jsonDecode(body);
+    final entries = json is List ? json : [json];
+    if (entries.length != count) {
+      throw WeatherUnavailable('${entries.length} answers for $count points');
+    }
+    return [
+      for (final e in entries.cast<Map<String, dynamic>>()) _hourlyOf(e),
+    ];
+  } on WeatherUnavailable {
+    rethrow;
+  } catch (e) {
+    throw WeatherUnavailable('unreadable answer ($e)');
+  }
+}
+
+HourlyForecast _hourlyOf(Map<String, dynamic> entry) {
+  final hourly = entry['hourly'] as Map<String, dynamic>;
+  final units = entry['hourly_units'] as Map<String, dynamic>?;
+  for (final (name, unit) in [
+    ('temperature_2m', '°C'),
+    ('precipitation', 'mm'),
+    ('snowfall', 'cm'),
+    ('wind_speed_10m', 'km/h'),
+  ]) {
+    final got = units?[name];
+    if (got != null && got != unit) {
+      throw WeatherUnavailable('unexpected unit $got for $name');
+    }
+  }
+  final times = [
+    for (final t in hourly['time'] as List)
+      DateTime.fromMillisecondsSinceEpoch((t as num).toInt() * 1000,
+          isUtc: true),
+  ];
+  List<double?> doubles(String name) {
+    final list = hourly[name] as List?;
+    if (list == null) return List.filled(times.length, null);
+    if (list.length != times.length) {
+      throw WeatherUnavailable('$name: ${list.length} for ${times.length}');
+    }
+    return [for (final v in list) (v as num?)?.toDouble()];
+  }
+
+  List<int?> ints(String name) =>
+      [for (final v in doubles(name)) v?.round()];
+  return HourlyForecast(
+    times: times,
+    temperatureC: doubles('temperature_2m'),
+    precipitationMm: doubles('precipitation'),
+    snowfallCm: doubles('snowfall'),
+    probabilityPercent: ints('precipitation_probability'),
+    weatherCode: ints('weather_code'),
+    windKmh: doubles('wind_speed_10m'),
+    windFromDegrees: doubles('wind_direction_10m'),
   );
 }
 

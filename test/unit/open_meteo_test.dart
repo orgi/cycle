@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cycle/core/weather/open_meteo.dart';
@@ -195,6 +196,115 @@ void main() {
         ),
         throwsA(isA<WeatherUnavailable>()),
       );
+    });
+  });
+
+  group('the hourly forecast along a route', () {
+    final client = OpenMeteoClient(client: MockClient((_) async => throw 1));
+
+    test('one request for all points, with heights only if all have one', () {
+      final uri = client.forecastUri([
+        WeatherPoint.near(47.26, 11.40, elevationMeters: 583),
+        WeatherPoint.near(48.13, 11.58, elevationMeters: 524),
+      ], hours: 48);
+      final q = uri.queryParameters;
+      expect(uri.host, 'api.open-meteo.com');
+      expect(q['latitude'], '47.26,48.14');
+      expect(q['longitude'], '11.40,11.58');
+      expect(q['elevation'], '580,520');
+      expect(q['hourly'], OpenMeteoClient.forecastVariables);
+      expect(OpenMeteoClient.forecastVariables.split(','), hasLength(7));
+      expect(q['past_hours'], '1');
+      expect(q['forecast_hours'], '48');
+      expect(q['timeformat'], 'unixtime');
+      final without = client.forecastUri([
+        WeatherPoint.near(47.26, 11.40, elevationMeters: 583),
+        WeatherPoint.near(48.13, 11.58),
+      ], hours: 48);
+      expect(without.queryParameters.containsKey('elevation'), isFalse);
+    });
+
+    test('reads a real two-point answer', () {
+      final body = utf8.decode(
+        File('test/fixtures/open_meteo/route_two_points.json')
+            .readAsBytesSync(),
+      );
+      final f = parseHourlyForecasts(body, 2);
+      expect(f, hasLength(2));
+      final munich = f[1];
+      expect(munich.times, hasLength(4));
+      expect(munich.times.first,
+          DateTime.fromMillisecondsSinceEpoch(1797012000000, isUtc: true));
+      expect(munich.temperatureC.first, 2.4);
+      expect(munich.probabilityPercent, [30, 83, 78, 50]);
+      expect(munich.weatherCode.last, 71);
+      expect(munich.windKmh.first, 18.2);
+      expect(munich.windFromDegrees.first, 252);
+      // Half past the first hour: the hour ending at the second entry.
+      final w = munich.at(munich.times.first.add(const Duration(minutes: 30)))!;
+      expect(w.precipitationMm, 0.1);
+      expect(w.probabilityPercent, 83);
+      expect(w.temperatureC, closeTo(2.3, 1e-9));
+    });
+
+    test('a single point answers with one object', () {
+      final body = jsonEncode(
+        (jsonDecode(utf8.decode(
+          File('test/fixtures/open_meteo/route_two_points.json')
+              .readAsBytesSync(),
+        )) as List).first,
+      );
+      expect(parseHourlyForecasts(body, 1), hasLength(1));
+    });
+
+    test('anything unexpected is "unavailable", not a wrong forecast', () {
+      final body = utf8.decode(
+        File('test/fixtures/open_meteo/route_two_points.json')
+            .readAsBytesSync(),
+      );
+      expect(() => parseHourlyForecasts(body, 3),
+          throwsA(isA<WeatherUnavailable>()));
+      expect(() => parseHourlyForecasts(body.replaceAll('km/h', 'mp/h'), 2),
+          throwsA(isA<WeatherUnavailable>()));
+      expect(() => parseHourlyForecasts('{"error":true}', 1),
+          throwsA(isA<WeatherUnavailable>()));
+      expect(
+        () => parseHourlyForecasts(
+            body.replaceFirst('"temperature_2m":[0.8,1.0,0.5,0.1]',
+                '"temperature_2m":[0.8]'),
+            2),
+        throwsA(isA<WeatherUnavailable>()),
+      );
+    });
+
+    test('gaps beyond the horizon are null, and read as no weather', () {
+      final body = utf8.decode(
+        File('test/fixtures/open_meteo/route_two_points.json')
+            .readAsBytesSync(),
+      ).replaceFirst('"temperature_2m":[0.8,1.0,0.5,0.1]',
+          '"temperature_2m":[0.8,1.0,null,null]');
+      final f = parseHourlyForecasts(body, 2).first;
+      expect(f.temperatureC, [0.8, 1.0, null, null]);
+      expect(f.at(f.times[0].add(const Duration(minutes: 30))), isNotNull);
+      expect(f.at(f.times[2].add(const Duration(minutes: 30))), isNull);
+    });
+
+    test('asks once and reads the answer', () async {
+      final asked = <Uri>[];
+      final body = File('test/fixtures/open_meteo/route_two_points.json')
+          .readAsBytesSync();
+      final c = OpenMeteoClient(client: MockClient((r) async {
+        asked.add(r.url);
+        return http.Response.bytes(body, 200);
+      }));
+      final f = await c.hourlyForecasts([
+        WeatherPoint.near(47.26, 11.40),
+        WeatherPoint.near(48.13, 11.58),
+      ], hours: 3);
+      expect(f, hasLength(2));
+      expect(asked, hasLength(1));
+      expect(await c.hourlyForecasts(const [], hours: 3), isEmpty);
+      expect(asked, hasLength(1));
     });
   });
 }

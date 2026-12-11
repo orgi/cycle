@@ -3,3 +3,8 @@
 Innsbruck), fetched 2026-12-11 with the request `OpenMeteoClient.precipUri`
 sends. Weather data by Open-Meteo.com, licensed under CC BY 4.0
 (https://creativecommons.org/licenses/by/4.0/).
+
+`route_two_points.json`: a real answer for two points (Innsbruck and Munich),
+fetched 2026-12-11 with the request `OpenMeteoClient.forecastUri` sends
+(`forecast_hours=3`, so short). Weather data by Open-Meteo.com, licensed
+under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).

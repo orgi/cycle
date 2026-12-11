@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cycle/core/models/geo_sample.dart';
+import 'package:cycle/core/weather/hourly_forecast.dart';
 import 'package:cycle/core/weather/open_meteo.dart';
 import 'package:cycle/core/weather/precip_grid.dart';
 import 'package:cycle/core/weather/precip_type.dart';
@@ -39,6 +40,16 @@ class FakeWeather implements OpenMeteoClient {
 
   @override
   Uri precipUri(List<PrecipPoint> points) => throw UnimplementedError();
+
+  @override
+  Future<List<HourlyForecast>> hourlyForecasts(
+    List<WeatherPoint> points, {
+    required int hours,
+  }) => throw UnimplementedError();
+
+  @override
+  Uri forecastUri(List<WeatherPoint> points, {required int hours}) =>
+      throw UnimplementedError();
 }
 
 class _Foreground extends AppForeground {

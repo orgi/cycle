@@ -1,4 +1,5 @@
 import 'package:cycle/core/services/settings/app_settings.dart';
+import 'package:cycle/core/weather/hourly_forecast.dart';
 import 'package:cycle/core/weather/open_meteo.dart';
 import 'package:cycle/core/weather/precip_grid.dart';
 import 'package:cycle/core/weather/precip_type.dart';
@@ -32,6 +33,16 @@ class FakeOpenMeteo implements OpenMeteoClient {
 
   @override
   Uri precipUri(List<PrecipPoint> points) => throw UnimplementedError();
+
+  @override
+  Future<List<HourlyForecast>> hourlyForecasts(
+    List<WeatherPoint> points, {
+    required int hours,
+  }) => throw UnimplementedError();
+
+  @override
+  Uri forecastUri(List<WeatherPoint> points, {required int hours}) =>
+      throw UnimplementedError();
 
   @override
   Future<CurrentWeather> current(WeatherPoint point) =>

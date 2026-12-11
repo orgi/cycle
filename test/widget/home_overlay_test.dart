@@ -21,6 +21,7 @@ import 'package:cycle/features/settings/application/bike_profile_providers.dart'
 import 'package:cycle/features/settings/application/settings_providers.dart';
 import 'package:cycle/core/weather/open_meteo.dart';
 import 'package:cycle/features/weather/application/weather_providers.dart';
+import 'package:cycle/features/weather/application/route_weather_providers.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -678,6 +679,39 @@ void main() {
         routeProgressProvider.overrideWithValue(null),
       ]);
       expect(find.text('This route has no heights'), findsOneWidget);
+    });
+  });
+
+  group('weather along the route', () {
+    const weatherRow = HomeLayout(top: [], bottom: [
+      [HomeTile.routeWeather]
+    ]);
+    final route = FollowRoute.fromCoordinates(
+        'Short', const [(47.0, 11.0), (47.01, 11.0)]);
+
+    testWidgets('hidden without a route (a hint while editing)',
+        (tester) async {
+      await pump(tester, layout: weatherRow);
+      expect(find.text('WEATHER'), findsNothing);
+      container.read(homeLayoutEditingProvider.notifier).set(true);
+      await tester.pumpAndSettle();
+      expect(find.text('WEATHER'), findsOneWidget);
+      expect(find.text('Shown while following a route'), findsOneWidget);
+    });
+
+    testWidgets('following: shown, and a tap opens the details',
+        (tester) async {
+      final tapped = <HomeTile>[];
+      await pump(tester,
+          layout: weatherRow,
+          overrides: [
+            followRouteProvider.overrideWith(() => _Following(route)),
+            routeWeatherProvider.overrideWithValue(null),
+          ],
+          onTileTap: (t) => () => tapped.add(t));
+      expect(find.text('WEATHER'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('routeWeatherTile')));
+      expect(tapped, [HomeTile.routeWeather]);
     });
   });
 }

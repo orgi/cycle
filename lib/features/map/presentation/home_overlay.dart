@@ -18,6 +18,7 @@ import '../../routing/domain/follow_route.dart';
 import '../../sensors/application/sensor_providers.dart';
 import '../../settings/application/settings_providers.dart';
 import '../../weather/application/weather_providers.dart';
+import '../../weather/presentation/route_weather_strip.dart';
 import '../application/home_layout_providers.dart';
 import 'elevation_profile_strip.dart';
 import 'time_stat.dart';
@@ -76,7 +77,7 @@ class _HomeOverlayState extends ConsumerState<HomeOverlay> {
       HomeTile.cadence =>
         widget.visibleSensors.contains(SensorKind.speedCadence),
       HomeTile.power => widget.visibleSensors.contains(SensorKind.power),
-      HomeTile.routeProfile => following,
+      HomeTile.routeProfile || HomeTile.routeWeather => following,
       _ => true,
     };
   }
@@ -496,6 +497,7 @@ IconData _icon(HomeTile t) => switch (t) {
       HomeTile.temperature => Icons.thermostat,
       HomeTile.rideProfile => Icons.area_chart_outlined,
       HomeTile.routeProfile => Icons.landscape_outlined,
+      HomeTile.routeWeather => Icons.cloud_outlined,
     };
 
 /// What one home-screen tile shows, live. Each watches only what it needs.
@@ -667,6 +669,11 @@ class HomeTileView extends ConsumerWidget {
           lowLabel: elevation(profile.minElevation),
           highLabel: elevation(profile.maxElevation),
         ));
+      case HomeTile.routeWeather:
+        // The forecast where the rider will be along the route.
+        final following = ref.watch(followRouteProvider) != null;
+        return _gestures(
+            RouteWeatherStrip(label: tile.label, following: following));
     }
   }
 

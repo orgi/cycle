@@ -22,6 +22,11 @@ enum HomeTile {
       wide: true),
   routeProfile('route_profile', 'ROUTE', 'Route elevation profile',
       'Height along the whole followed route, and where you are',
+      wide: true),
+  routeWeather('route_weather', 'WEATHER', 'Weather along the route',
+      'Forecast where you will be on the followed route: rain or snow, '
+          'temperature, wind (from Open-Meteo, gets the route\'s points '
+          'every 5 km). Tap: details',
       wide: true);
 
   const HomeTile(this.id, this.label, this.title, this.description,

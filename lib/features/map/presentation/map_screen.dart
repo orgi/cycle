@@ -31,6 +31,7 @@ import '../../places/application/ride_places_providers.dart';
 import '../../radar/presentation/radar_credit.dart';
 import '../../radar/presentation/radar_overlay.dart';
 import '../../tracks/application/oruxmaps_import_service.dart';
+import '../../weather/presentation/route_weather_sheet.dart';
 import '../../weather/presentation/weather_info_sheet.dart';
 import '../../tracks/application/oruxmaps_providers.dart';
 import '../../routing/application/follow_route_providers.dart';
@@ -841,6 +842,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
                   },
                 // The temperature's time, source and licence.
                 HomeTile.temperature => () => unawaited(showWeatherInfo(context)),
+                // The forecast along the route, stop by stop.
+                HomeTile.routeWeather => () =>
+                    unawaited(showRouteWeather(context)),
                 _ => null,
               },
               belowTop: [
@@ -1128,6 +1132,15 @@ class _FollowRouteMenu extends ConsumerWidget {
         ),
         if (active)
           const PopupMenuItem(
+            key: Key('followWeatherItem'),
+            value: 'weather',
+            child: _MenuRow(
+              icon: Icons.cloud_outlined,
+              label: 'Weather along the route',
+            ),
+          ),
+        if (active)
+          const PopupMenuItem(
             key: Key('followClearItem'),
             value: 'clear',
             child: _MenuRow(icon: Icons.close, label: 'Stop following'),
@@ -1149,6 +1162,8 @@ class _FollowRouteMenu extends ConsumerWidget {
           await context.push('/routes');
         case 'demo':
           await controller.loadDemo();
+        case 'weather':
+          await showRouteWeather(context);
         case 'import':
           await _importFlow(context, ref);
         case 'clear':
