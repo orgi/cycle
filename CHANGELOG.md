@@ -8,6 +8,20 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-11
+
+### Added
+- WIND tile: where the wind hits you from right now — red against you, amber from the side,
+  green from behind — with an arrow showing where it blows (the way you ride is up) and its
+  speed. Standing still it says where the wind comes from (e.g. "W"). The direction you ride
+  comes from the last ~25 m of GPS positions. The wind comes with the TEMP tile's Open-Meteo
+  request (nothing extra is sent); a tap shows its speed, gusts and the side in words.
+
+### Changed
+- The route forecast's wind arrows use the same three colours and rule as the WIND tile
+  (amber for wind from the side).
+- The weather details sheet ("Weather here") scrolls on a small screen.
+
 ## [0.21.0] - 2026-12-11
 
 ### Added
@@ -928,7 +942,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/orgi/cycle/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/orgi/cycle/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/orgi/cycle/compare/v0.19.2...v0.20.0
 [0.19.2]: https://github.com/orgi/cycle/compare/v0.19.1...v0.19.2

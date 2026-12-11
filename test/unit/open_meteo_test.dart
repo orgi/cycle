@@ -52,7 +52,8 @@ void main() {
       'latitude': '48.14',
       'longitude': '11.58',
       'elevation': '520',
-      'current': 'temperature_2m',
+      'current':
+          'temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
       'timeformat': 'unixtime',
       'timezone': 'GMT',
     });
@@ -305,6 +306,34 @@ void main() {
       expect(asked, hasLength(1));
       expect(await c.hourlyForecasts(const [], hours: 3), isEmpty);
       expect(asked, hasLength(1));
+    });
+  });
+
+  group('the wind with the temperature', () {
+    test('a real answer: the wind, from where, its gusts', () {
+      final body = utf8.decode(
+          File('test/fixtures/open_meteo/current_wind.json').readAsBytesSync());
+      final w = parseCurrentWeather(body);
+      expect(w.temperatureC, 2.1);
+      expect(w.windKmh, 20.6);
+      expect(w.windFromDegrees, 266);
+      expect(w.gustKmh, 46.1);
+    });
+
+    test('without wind in the answer: no wind, the temperature still', () {
+      final w = parseCurrentWeather(_answer);
+      expect(w.temperatureC, 4.6);
+      expect(w.windKmh, isNull);
+      expect(w.windFromDegrees, isNull);
+    });
+
+    test('wind in other units is unavailable, not wrong', () {
+      final body = utf8.decode(
+          File('test/fixtures/open_meteo/current_wind.json').readAsBytesSync());
+      expect(
+          () => parseCurrentWeather(
+              body.replaceFirst('"wind_speed_10m":"km/h"', '"wind_speed_10m":"mp/h"')),
+          throwsA(isA<WeatherUnavailable>()));
     });
   });
 }

@@ -18,7 +18,10 @@ import '../../routing/domain/follow_route.dart';
 import '../../sensors/application/sensor_providers.dart';
 import '../../settings/application/settings_providers.dart';
 import '../../weather/application/weather_providers.dart';
+import '../../weather/application/wind_providers.dart';
 import '../../weather/presentation/route_weather_strip.dart';
+import '../../weather/presentation/wind_arrow.dart';
+import '../../../core/weather/wind.dart';
 import '../application/home_layout_providers.dart';
 import 'elevation_profile_strip.dart';
 import 'time_stat.dart';
@@ -495,6 +498,7 @@ IconData _icon(HomeTile t) => switch (t) {
       HomeTile.power => Icons.bolt,
       HomeTile.chain => Icons.link,
       HomeTile.temperature => Icons.thermostat,
+      HomeTile.wind => Icons.air,
       HomeTile.rideProfile => Icons.area_chart_outlined,
       HomeTile.routeProfile => Icons.landscape_outlined,
       HomeTile.routeWeather => Icons.cloud_outlined,
@@ -627,6 +631,38 @@ class HomeTileView extends ConsumerWidget {
           c == null ? '' : units.temperatureLabel,
           key: const Key('temperatureTile'),
           detail: 'Open-Meteo',
+        );
+      case HomeTile.wind:
+        // The wind where the rider is, by the side it hits them from; the
+        // arrow where it blows, the direction of travel up. Standing still
+        // (no direction): where it comes from, in compass words.
+        final wind = ref.watch(currentWeatherProvider.select((w) {
+          final c = w.current;
+          return c?.windKmh == null || c?.windFromDegrees == null
+              ? null
+              : (c!.windKmh!, c.windFromDegrees!);
+        }));
+        final heading = ref.watch(travelHeadingProvider);
+        if (wind == null) {
+          return stat('—', '', key: const Key('windTile'), detail: 'Open-Meteo');
+        }
+        final (kmh, from) = wind;
+        final side = heading == null ? null : windSideOf(kmh, from, heading);
+        final color = windSideColor(side);
+        return stat(
+          speedInUnits(kmh, units).round().toString(),
+          speedUnit,
+          key: const Key('windTile'),
+          detail: 'Open-Meteo',
+          valueColor: color,
+          trailing: heading == null
+              ? Text(compassName(from),
+                  key: const Key('windFrom'),
+                  style: const TextStyle(fontSize: 13, color: kCalmWindColor))
+              : WindArrow(
+                  key: const Key('windArrow'),
+                  degrees: windArrowDegrees(from, heading),
+                  color: color),
         );
       case HomeTile.rideProfile:
         final (profile, climb) = ref.watch(rideMetricsProvider

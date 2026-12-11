@@ -41,9 +41,11 @@ class WeatherState {
   final CurrentWeather? current;
 }
 
-/// The current temperature where the rider is, for the TEMP tile.
+/// The current temperature and wind where the rider is, for the TEMP and
+/// WIND tiles.
 ///
-/// Alive only while something watches it — a TEMP tile on the home screen —
+/// Alive only while something watches it — a TEMP or WIND tile on the home
+/// screen —
 /// and it only asks Open-Meteo while Radl is in the foreground: at once, then
 /// every [refreshEvery], or after [refreshAfterMove] once the rider is in
 /// another grid cell (a [WeatherPoint]: position snapped to ~2 km, height to

@@ -17,6 +17,10 @@ enum HomeTile {
   temperature('temp', 'TEMP', 'Temperature',
       'Air temperature where you are, from Open-Meteo (gets your area, '
           'about 2 km). Tap: details'),
+  wind('wind', 'WIND', 'Wind',
+      'Where the wind hits you from: red against you, amber from the side, '
+          'green from behind; the arrow shows where it blows. From '
+          'Open-Meteo (gets your area, about 2 km). Tap: details'),
   rideProfile('ride_profile', 'RIDE', 'Ride elevation profile',
       'Height from the start of the ride until now',
       wide: true),

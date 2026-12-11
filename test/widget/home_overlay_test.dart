@@ -21,6 +21,8 @@ import 'package:cycle/features/settings/application/bike_profile_providers.dart'
 import 'package:cycle/features/settings/application/settings_providers.dart';
 import 'package:cycle/core/weather/open_meteo.dart';
 import 'package:cycle/features/weather/application/weather_providers.dart';
+import 'package:cycle/features/weather/application/wind_providers.dart';
+import 'package:cycle/features/weather/presentation/wind_arrow.dart';
 import 'package:cycle/features/weather/application/route_weather_providers.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
@@ -35,6 +37,13 @@ class _Weather extends WeatherController {
   final WeatherState fixed;
   @override
   WeatherState build() => fixed;
+}
+
+class _Heading extends TravelHeadingController {
+  _Heading(this.fixed);
+  final double? fixed;
+  @override
+  double? build() => fixed;
 }
 
 class _Recording extends RecordingController {
@@ -712,6 +721,95 @@ void main() {
       expect(find.text('WEATHER'), findsOneWidget);
       await tester.tap(find.byKey(const Key('routeWeatherTile')));
       expect(tapped, [HomeTile.routeWeather]);
+    });
+  });
+
+  group('WIND tile', () {
+    final windLayout = HomeLayout.standard
+        .replace(const TilePos(bottom, 1, 2), HomeTile.wind);
+    final at = DateTime.utc(2026, 12, 10, 8, 0);
+
+    Future<void> show(WidgetTester tester,
+        {double? kmh = 20, double from = 90, double? heading = 90}) async {
+      // A new scope each time (overrides are read once).
+      await tester.pumpWidget(const SizedBox());
+      await pump(tester, layout: windLayout, overrides: [
+        currentWeatherProvider.overrideWith(() => _Weather(WeatherState(
+            WeatherStatus.ready,
+            CurrentWeather(
+                time: at,
+                temperatureC: 4,
+                windKmh: kmh,
+                windFromDegrees: kmh == null ? null : from)))),
+        travelHeadingProvider.overrideWith(() => _Heading(heading)),
+      ]);
+    }
+
+    Color valueColor(WidgetTester tester) => tester
+        .widget<Text>(find.descendant(
+            of: find.byKey(const Key('windTile')), matching: find.text('20')))
+        .style!
+        .color!;
+    WindArrow arrow(WidgetTester tester) =>
+        tester.widget<WindArrow>(find.byKey(const Key('windArrow')));
+
+    testWidgets('riding into it: red, the arrow at the rider', (tester) async {
+      await show(tester, from: 90, heading: 90);
+      expect(find.text('WIND'), findsOneWidget);
+      expect(find.text('km/h'), findsWidgets);
+      expect(find.text('Open-Meteo'), findsOneWidget);
+      expect(valueColor(tester), kHeadwindColor);
+      expect(arrow(tester).degrees, 180);
+      expect(arrow(tester).color, kHeadwindColor);
+    });
+
+    testWidgets('from behind green, from the side amber', (tester) async {
+      await show(tester, from: 270, heading: 90);
+      expect(valueColor(tester), kTailwindColor);
+      expect(arrow(tester).degrees, 0);
+      await show(tester, from: 0, heading: 90);
+      expect(valueColor(tester), kSidewindColor);
+      expect(arrow(tester).degrees, 90); // from the left, to the right
+    });
+
+    testWidgets('light wind: neutral; standing: where it comes from',
+        (tester) async {
+      await show(tester, kmh: 3, from: 90, heading: 90);
+      expect(arrow(tester).color, kCalmWindColor);
+      await show(tester, from: 266, heading: null);
+      expect(find.byKey(const Key('windArrow')), findsNothing);
+      expect(find.byKey(const Key('windFrom')), findsOneWidget);
+      expect(find.text('W'), findsOneWidget);
+      expect(valueColor(tester), kCalmWindColor);
+    });
+
+    testWidgets('no wind yet: a dash; a tap is for the details',
+        (tester) async {
+      final tapped = <HomeTile>[];
+      await pump(tester,
+          layout: windLayout,
+          overrides: [
+            currentWeatherProvider.overrideWith(() =>
+                _Weather(const WeatherState(WeatherStatus.loading))),
+            travelHeadingProvider.overrideWith(() => _Heading(null)),
+          ],
+          onTileTap: (t) => () => tapped.add(t));
+      expect(find.descendant(
+              of: find.byKey(const Key('windTile')), matching: find.text('—')),
+          findsOneWidget);
+      await tester.tap(find.byKey(const Key('windTile')));
+      expect(tapped, [HomeTile.wind]);
+    });
+
+    testWidgets('mph with imperial units', (tester) async {
+      await show(tester, kmh: 32.2);
+      await container
+          .read(settingsProvider.notifier)
+          .update(const AppSettings(units: UnitSystem.imperial));
+      await tester.pumpAndSettle();
+      expect(find.descendant(
+              of: find.byKey(const Key('windTile')), matching: find.text('20')),
+          findsOneWidget);
     });
   });
 }

@@ -1,0 +1,177 @@
+import 'dart:math' as math;
+
+import 'package:cycle/app.dart';
+import 'package:cycle/core/db/database.dart';
+import 'package:cycle/core/models/geo_sample.dart';
+import 'package:cycle/core/models/home_layout.dart';
+import 'package:cycle/core/services/recording_foreground_service.dart';
+import 'package:cycle/core/weather/open_meteo.dart';
+import 'package:cycle/features/dashboard/application/ride_providers.dart';
+import 'package:cycle/features/sensors/application/sensor_providers.dart';
+import 'package:cycle/features/settings/application/bike_profile_providers.dart';
+import 'package:cycle/features/settings/application/settings_providers.dart';
+import 'package:cycle/features/weather/application/weather_providers.dart';
+import 'package:cycle/features/weather/presentation/wind_arrow.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../test/support/fakes.dart';
+
+/// The WIND tile on the real home screen: added in the layout editor, the
+/// wind from an Open-Meteo-shaped answer (through the real client and
+/// parser), the side it hits the rider from as they ride east, then west.
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  Finder tile(String area, int row, int i) =>
+      find.byKey(Key('homeTile_${area}_${row}_$i'));
+
+  testWidgets('add WIND: red riding into an easterly, green with it behind', (
+    tester,
+  ) async {
+    final location = FakeLocationService();
+    final sensors = FakeSensorService();
+    final db = AppDatabase(NativeDatabase.memory());
+    final bikes = FakeBikeProfilesStore(oneBike());
+    addTearDown(location.dispose);
+    addTearDown(sensors.dispose);
+    addTearDown(db.close);
+    final requests = <Uri>[];
+    final weather = OpenMeteoClient(
+      client: MockClient((r) async {
+        requests.add(r.url);
+        final now = DateTime.now().toUtc();
+        final step = now.subtract(Duration(minutes: now.minute % 15));
+        return http.Response(
+          '{"current_units":{"time":"unixtime","temperature_2m":"°C",'
+          '"wind_speed_10m":"km/h","wind_direction_10m":"°",'
+          '"wind_gusts_10m":"km/h"},"current":{"time":'
+          '${step.millisecondsSinceEpoch ~/ 1000},"interval":900,'
+          '"temperature_2m":11.0,"wind_speed_10m":18.2,'
+          '"wind_direction_10m":90,"wind_gusts_10m":35.0}}',
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          locationServiceProvider.overrideWithValue(location),
+          sensorServiceProvider.overrideWithValue(sensors),
+          screenWakeServiceProvider.overrideWithValue(
+            RecordingScreenWakeService(),
+          ),
+          appDatabaseProvider.overrideWithValue(db),
+          recordingForegroundServiceProvider.overrideWithValue(
+            const NoopRecordingForegroundService(),
+          ),
+          settingsStoreProvider.overrideWithValue(FakeSettingsStore()),
+          bikeProfilesStoreProvider.overrideWithValue(bikes),
+          weatherClientProvider.overrideWithValue(weather),
+        ],
+        child: const CycleApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // AVG → WIND, in the editor.
+    await tester.longPress(tile('top', 0, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(tile('bottom', 1, 1));
+    await tester.pumpAndSettle();
+    final option = find.byKey(const Key('homeTileOption_wind'));
+    await tester.ensureVisible(option);
+    await tester.pumpAndSettle();
+    await tester.tap(option);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('homeEditDone')));
+    await tester.pumpAndSettle();
+    final saved = (await bikes.load()).profiles.single.settings!.homeLayout;
+    expect(saved.bottom[1], contains(HomeTile.wind));
+
+    // Riding at 25 km/h, a fix a second, [dx] metres east each.
+    const lat = 43.7384, lon = 7.4246;
+    final mLon = 111320 * math.cos(lat * math.pi / 180);
+    var east = 0.0;
+    final t0 = DateTime.now().toUtc();
+    var s = 0;
+    Future<void> ride(double dx, int fixes) async {
+      for (var i = 0; i < fixes; i++) {
+        east += dx;
+        location.emit(
+          GeoSample(
+            latitude: lat,
+            longitude: lon + east / mLon,
+            time: t0.add(Duration(seconds: s++)),
+            speedMps: 7,
+            altitudeMeters: 40,
+            accuracyMeters: 4,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+    }
+
+    final windTile = find.byKey(const Key('windTile'));
+    final arrow = find.byKey(const Key('windArrow'));
+    await ride(7, 6);
+    for (
+      var i = 0;
+      i < 50 &&
+          find
+              .descendant(of: windTile, matching: find.text('18'))
+              .evaluate()
+              .isEmpty;
+      i++
+    ) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(requests, hasLength(1));
+    expect(
+      requests.single.queryParameters['current'],
+      'temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
+    );
+    expect(
+      find.descendant(of: windTile, matching: find.text('18')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: windTile, matching: find.text('Open-Meteo')),
+      findsOneWidget,
+    );
+    // East into an easterly: red, blowing at the rider.
+    await ride(7, 1);
+    expect(tester.widget<WindArrow>(arrow).color, kHeadwindColor);
+    // Pointing down: at the rider (± a degree of GPS bearing).
+    expect(
+      math.cos(tester.widget<WindArrow>(arrow).degrees * math.pi / 180),
+      closeTo(-1, 1e-3),
+    );
+
+    // Turned round, west: from behind.
+    await ride(-7, 6);
+    expect(tester.widget<WindArrow>(arrow).color, kTailwindColor);
+    // Pointing up: forward.
+    expect(
+      math.cos(tester.widget<WindArrow>(arrow).degrees * math.pi / 180),
+      closeTo(1, 1e-3),
+    );
+
+    // A tap: the details, with the side.
+    await tester.tap(windTile);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('weatherInfoSheet')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('weatherWindText'))).data,
+      'Wind 18 km/h from E, gusts 35 km/h. Riding W: from behind.',
+    );
+    expect(tester.takeException(), isNull);
+  });
+}

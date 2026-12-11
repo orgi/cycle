@@ -621,7 +621,7 @@ Store-readiness work so far: Komoot upload removed (unofficial API), iOS volume 
 (guideline 2.5.9), Elements map themes replaced by mapsforge's LGPL ones (licence). Still open
 (see the store-launch plan): open-source licences screen, OpenAndroMaps permission for in-app downloads, a store build
 without `MANAGE_EXTERNAL_STORAGE`, privacy policy (it must name what leaves the phone: the radar's
-512 km tiles from EUMETNET, the TEMP tile's ~2 km position + height to Open-Meteo, the radar
+512 km tiles from EUMETNET, the TEMP/WIND tiles' ~2 km position + height to Open-Meteo, the radar
 snow's grid-cell centres (≥ 0.05°, where the radar sees rain in the area shown) to Open-Meteo, the
 followed route's points every 5 km (~2 km grid) with their heights to Open-Meteo for the WEATHER tile).
 **Licence: GPL-3.0-or-later** (`LICENSE` is the verbatim FSF text, so GitHub detects it; keep
@@ -1564,6 +1564,37 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     editor, an Open-Meteo answer through the real client, the snapped request, the sheet).
     Checked on the emulator against the real API (Munich, tile + sheet).
 
+* **WIND tile** (0.22.0; `lib/core/weather/wind.dart`, `lib/core/metrics/travel_heading.dart`
+  pure + unit-tested, `wind_providers.dart`, `wind_arrow.dart`). Asked for by the rider: "whether
+  you're currently facing headwind, from behind or the side, like some arrow and colour".
+  * **The wind** rides on the TEMP tile's request: `OpenMeteoClient.currentVariables` =
+    temperature, `wind_speed_10m`, `wind_direction_10m`, `wind_gusts_10m` (4 variables, one
+    call; `CurrentWeather.windKmh/windFromDegrees/gustKmh`, null if missing; km/h checked).
+    Same `currentWeatherProvider` (15 min / 5 min after a cell change), so TEMP and WIND
+    together cost one request. The model's 10 m wind — near the ground it's less (the sheet
+    says so).
+  * **Direction of travel** (`TravelHeading`, `travelHeadingProvider`, autoDispose): there is
+    no GPS course in `GeoSample`, so it's the bearing from the last accurate fix ≥ 25 m back
+    (positions of the last 30 s) to the newest — over 25 m a few metres of noise turn it by
+    degrees, not a side, and a turn shows within ~4 s at 25 km/h. Only at ≥ 2 m/s (the fix's
+    speed, else from the distance to the previous fix); stopped, the last direction is kept
+    for 60 s (a traffic light), then there is none; `isAccurateEnough` fixes only.
+  * **Sides** (`windSideOf`): < 5 km/h calm; within 45° of straight ahead = head, within 45°
+    of behind = tail, else side. Colours (`windSideColor`): head red `0xFFFF6B6B`, side amber,
+    tail green, calm/no direction white60 — also used by the route forecast's arrows. The
+    arrow (`WindArrow`, `Icons.navigation` turned `windArrowDegrees`) points where the wind
+    **blows**, the way ahead up (a headwind points down, at the rider). Standing still the
+    tile shows where the wind comes from as a compass word (`compassName`, 8 points) instead
+    of an arrow — a north-up arrow would read as relative. Tap → the TEMP/WIND sheet ("Weather
+    here", now scrollable — the wind line made it overflow on the 320 dp emulator): speed,
+    gusts, from where, "Riding W: from behind".
+  * Tests: unit (`wind_test`, `travel_heading_test` — noise, turns, the traffic-light hold,
+    bad fixes, no speed; the wind in `open_meteo_test` with a real answer
+    `test/fixtures/open_meteo/current_wind.json`; mutation-checked), widget (WIND group in
+    `home_overlay_test`, the wind in `weather_info_sheet_test`), GUI
+    `integration_test/wind_test.dart` (WIND added in the editor, an Open-Meteo answer with an
+    easterly, ride east → red arrow at the rider, west → green forward, the sheet). Not yet seen
+    on a phone.
 * **Weather along the followed route** (0.21.0; `lib/core/weather/hourly_forecast.dart` +
   `lib/features/weather/domain/route_weather.dart` pure + unit-tested,
   `route_weather_providers.dart`, `route_weather_strip.dart` / `route_weather_sheet.dart`).
@@ -1601,7 +1632,7 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
   * **UI:** `HomeTile.routeWeather` (id `route_weather`, wide, shown only while following,
     like ROUTE): bars for rain (blue) / snow (white) — faint for "likely" — the temperature
     line with its high/low (once if they round the same), wind arrows along the bottom with
-    the route running to the right (red ≥ 8 km/h against, green from behind), "Open-Meteo"
+    the route running to the right (coloured like the WIND tile, `windSideOf`), "Open-Meteo"
     in the header (CC BY). Tap, or the follow menu's "Weather along the route": the sheet
     (a row per stop: distance, time, WMO icon, °, mm or cm · %, wind arrow with the route
     running up, km/h; what's sent; links).

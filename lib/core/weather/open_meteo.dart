@@ -58,13 +58,29 @@ class WeatherPoint {
 
 /// The current conditions at a [WeatherPoint].
 class CurrentWeather {
-  const CurrentWeather({required this.time, required this.temperatureC});
+  const CurrentWeather({
+    required this.time,
+    required this.temperatureC,
+    this.windKmh,
+    this.windFromDegrees,
+    this.gustKmh,
+  });
 
   /// The moment the values are valid for (Open-Meteo's 15-minute steps).
   final DateTime time;
 
   /// Air temperature 2 m above ground, °C.
   final double temperatureC;
+
+  /// Wind 10 m above ground (less near the ground); null if not in the
+  /// answer.
+  final double? windKmh;
+
+  /// Where the wind comes from, degrees clockwise from north.
+  final double? windFromDegrees;
+
+  /// The strongest gusts.
+  final double? gustKmh;
 }
 
 /// No weather now: no connection, the server failing, or an answer that
@@ -101,11 +117,15 @@ class OpenMeteoClient {
       'longitude': point.longitude.toStringAsFixed(2),
       if (point.elevationMeters != null)
         'elevation': point.elevationMeters!.round().toString(),
-      'current': 'temperature_2m',
+      'current': currentVariables,
       'timeformat': 'unixtime',
       'timezone': 'GMT',
     },
   );
+
+  /// What TEMP and WIND show — one call (≤ 10 variables).
+  static const currentVariables =
+      'temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m';
 
   /// Throws [WeatherUnavailable] when there's no usable answer.
   Future<CurrentWeather> current(WeatherPoint point) async =>
@@ -309,15 +329,25 @@ CurrentWeather parseCurrentWeather(String body) {
     final json = jsonDecode(body) as Map<String, dynamic>;
     final current = json['current'] as Map<String, dynamic>;
     final units = json['current_units'] as Map<String, dynamic>?;
-    final unit = units?['temperature_2m'];
-    if (unit != null && unit != '°C') {
-      throw WeatherUnavailable('unexpected unit $unit');
+    for (final (name, expected) in [
+      ('temperature_2m', '°C'),
+      ('wind_speed_10m', 'km/h'),
+      ('wind_gusts_10m', 'km/h'),
+    ]) {
+      final unit = units?[name];
+      if (unit != null && unit != expected) {
+        throw WeatherUnavailable('unexpected unit $unit');
+      }
     }
     final seconds = (current['time'] as num).toInt();
     final temperature = (current['temperature_2m'] as num).toDouble();
+    double? optional(String name) => (current[name] as num?)?.toDouble();
     return CurrentWeather(
       time: DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true),
       temperatureC: temperature,
+      windKmh: optional('wind_speed_10m'),
+      windFromDegrees: optional('wind_direction_10m'),
+      gustKmh: optional('wind_gusts_10m'),
     );
   } on WeatherUnavailable {
     rethrow;

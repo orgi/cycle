@@ -2,6 +2,7 @@ import 'package:cycle/core/services/settings/app_settings.dart';
 import 'package:cycle/core/weather/open_meteo.dart';
 import 'package:cycle/features/settings/application/settings_providers.dart';
 import 'package:cycle/features/weather/application/weather_providers.dart';
+import 'package:cycle/features/weather/application/wind_providers.dart';
 import 'package:cycle/features/weather/presentation/weather_info_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +17,13 @@ class _Weather extends WeatherController {
   WeatherState build() => fixed;
 }
 
+class _Heading extends TravelHeadingController {
+  _Heading(this.fixed);
+  final double? fixed;
+  @override
+  double? build() => fixed;
+}
+
 void main() {
   final at = DateTime.utc(2026, 12, 10, 8, 15);
   String clock(DateTime t) {
@@ -26,12 +34,14 @@ void main() {
 
   Future<void> pump(WidgetTester tester, WeatherState state,
       {AppSettings settings = const AppSettings(),
+      double? heading,
       Future<void> Function()? openSource,
       Future<void> Function()? openLicence}) async {
     await tester.pumpWidget(ProviderScope(
       key: UniqueKey(),
       overrides: [
         currentWeatherProvider.overrideWith(() => _Weather(state)),
+        travelHeadingProvider.overrideWith(() => _Heading(heading)),
         settingsStoreProvider.overrideWithValue(FakeSettingsStore(settings)),
       ],
       child: MaterialApp(
@@ -84,5 +94,34 @@ void main() {
     expect(headline(tester), 'Loading…');
     await pump(tester, const WeatherState(WeatherStatus.offline));
     expect(headline(tester), startsWith('No connection to Open-Meteo'));
+  });
+
+  testWidgets('the wind: how strong, from where, the side it hits you from',
+      (tester) async {
+    final windy = WeatherState(
+        WeatherStatus.ready,
+        CurrentWeather(
+            time: at,
+            temperatureC: 2.1,
+            windKmh: 20.6,
+            windFromDegrees: 266,
+            gustKmh: 46.1));
+    String text() =>
+        tester.widget<Text>(find.byKey(const Key('weatherWindText'))).data!;
+    await pump(tester, windy);
+    expect(text(), 'Wind 21 km/h from W, gusts 46 km/h. '
+        'The side shows once you ride.');
+    await pump(tester, windy, heading: 270);
+    expect(text(), endsWith('Riding W: against you.'));
+    await pump(tester, windy, heading: 90);
+    expect(text(), endsWith('Riding E: from behind.'));
+    await pump(tester, windy, heading: 180);
+    expect(text(), endsWith('Riding S: from the side.'));
+    expect(find.textContaining('10 m above ground'), findsOneWidget);
+    // No wind in the answer: no wind line.
+    await pump(tester,
+        WeatherState(WeatherStatus.ready,
+            CurrentWeather(time: at, temperatureC: 4.64)));
+    expect(find.byKey(const Key('weatherWind')), findsNothing);
   });
 }

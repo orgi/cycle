@@ -8,3 +8,8 @@ sends. Weather data by Open-Meteo.com, licensed under CC BY 4.0
 fetched 2026-12-11 with the request `OpenMeteoClient.forecastUri` sends
 (`forecast_hours=3`, so short). Weather data by Open-Meteo.com, licensed
 under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+
+`current_wind.json`: a real answer for Munich, fetched 2026-12-11 with the
+request `OpenMeteoClient.currentUri` sends (temperature and wind). Weather
+data by Open-Meteo.com, licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/).

@@ -6,24 +6,17 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/services/settings/app_settings.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/weather/hourly_forecast.dart';
+import '../../../core/weather/wind.dart';
 import '../../settings/application/settings_providers.dart';
 import '../application/route_weather_providers.dart';
 import '../domain/route_weather.dart';
+import 'wind_arrow.dart';
 
 /// Rain's colour in the strip and the sheet.
 const Color kRouteRainColor = Color(0xFF4FC3F7);
 
 /// Snow's.
 const Color kRouteSnowColor = Color(0xFFE6F4FF);
-
-/// Wind against the rider (≥ [kNotableWindKmh] of it).
-const Color kHeadwindColor = Color(0xFFFF8A65);
-
-/// Wind from behind.
-const Color kTailwindColor = Color(0xFF81C784);
-
-/// Less head- or tailwind than this is drawn neutral.
-const double kNotableWindKmh = 8;
 
 /// The tile's one line: where the rain starts or stops ("Rain in 12 km ·
 /// ~14:35", "Snow now · dry in 15 km", "Dry to the end"); null without a
@@ -48,7 +41,8 @@ String? routeWeatherCaption(RouteWeatherView view, UnitSystem units) {
 
 /// The WEATHER tile: the forecast along the rest of the followed route —
 /// rain or snow as bars (faint: only likely), the temperature as a line,
-/// the wind as arrows (red against the rider, green from behind) — and the
+/// the wind as arrows (red against the rider, amber from the side, green
+/// from behind) — and the
 /// credit Open-Meteo's licence asks for next to its data.
 class RouteWeatherStrip extends ConsumerWidget {
   const RouteWeatherStrip({
@@ -268,8 +262,8 @@ class RouteWeatherPainter extends CustomPainter {
 
 /// An arrow where the wind blows, relative to the rider: with
 /// [rightIsAhead] the route runs to the right (the strip), otherwise up (the
-/// sheet: as on the handlebar). Long for strong wind; red against the rider,
-/// green from behind.
+/// sheet: as on the handlebar). Long for strong wind; coloured by the side
+/// it comes from, like the WIND tile.
 void paintWindArrow(
   Canvas canvas,
   Offset center,
@@ -281,12 +275,9 @@ void paintWindArrow(
   // Where it blows to, in (ahead, right of the rider).
   final ahead = -math.cos(rel), right = -math.sin(rel);
   final dir = rightIsAhead ? Offset(ahead, right) : Offset(right, -ahead);
-  final head = w.headwindKmh(bearingDegrees);
-  final color = head >= kNotableWindKmh
-      ? kHeadwindColor
-      : head <= -kNotableWindKmh
-      ? kTailwindColor
-      : Colors.white60;
+  final color = windSideColor(
+    windSideOf(w.windKmh, w.windFromDegrees, bearingDegrees),
+  );
   final half = 3 + math.min(w.windKmh, 40) / 40 * 3.5;
   final tip = center + dir * half;
   final tail = center - dir * half;

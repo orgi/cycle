@@ -841,7 +841,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
                     if (bike != null) context.push('/bike-profiles/$bike/chains');
                   },
                 // The temperature's time, source and licence.
-                HomeTile.temperature => () => unawaited(showWeatherInfo(context)),
+                HomeTile.temperature ||
+                HomeTile.wind =>
+                  () => unawaited(showWeatherInfo(context)),
                 // The forecast along the route, stop by stop.
                 HomeTile.routeWeather => () =>
                     unawaited(showRouteWeather(context)),
