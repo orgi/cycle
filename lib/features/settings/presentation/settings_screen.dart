@@ -85,6 +85,19 @@ class SettingsScreen extends ConsumerWidget {
             value: settings.radarSnow,
             onChanged: settings.radarOverlay ? controller.setRadarSnow : null,
           ),
+          SwitchListTile(
+            key: const Key('windArrowSwitch'),
+            secondary: const Icon(Icons.air),
+            title: const Text('Wind arrow on the map'),
+            subtitle: const Text(
+              'A see-through arrow where the wind blows, red into your face, '
+              'green from behind while riding. Sends your area (about 2 km) to '
+              'Open-Meteo, at most every 15 min — the same request as the '
+              'TEMP and WIND tiles.',
+            ),
+            value: settings.windArrow,
+            onChanged: controller.setWindArrow,
+          ),
           const Divider(),
           const SettingsHeader('Units'),
           RadioGroup<UnitSystem>(

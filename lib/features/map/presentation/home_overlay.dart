@@ -528,20 +528,22 @@ class HomeTileView extends ConsumerWidget {
             {Key? key,
             String? label,
             String? detail,
+            Color? detailColor,
+            Widget? detailLeading,
             bool emphasized = false,
             Color? valueColor,
-            Widget? trailing,
-            List<MapStatPart> more = const []}) =>
+            Widget? trailing}) =>
         MapStat(
           key: key,
           label: label ?? tile.label,
           detail: detail,
+          detailColor: detailColor,
+          detailLeading: detailLeading,
           value: value,
           unit: unit,
           emphasized: emphasized,
           valueColor: valueColor,
           trailing: trailing,
-          more: more,
           onTap: onTap,
           onLongPress: onLongPress,
         );
@@ -594,17 +596,14 @@ class HomeTileView extends ConsumerWidget {
         final kmh = ref.watch(rideMetricsProvider.select((m) => m.maxSpeedKmh));
         return stat(formatSpeed(kmh, units), speedUnit);
       case HomeTile.avgMaxSpeed:
-        // Both at (nearly) a single tile's size: one decimal (not AVG's and
-        // MAX's two), and the unit up on the label line, so the two numbers
-        // get the width.
+        // Like CHAIN: AVG big, as on its own tile; MAX small on the label
+        // line.
         final (avg, max) = ref.watch(rideMetricsProvider
             .select((m) => (m.avgSpeedKmh, m.maxSpeedKmh)));
-        String oneDecimal(double kmh) =>
-            speedInUnits(kmh, units).toStringAsFixed(1);
-        return stat(oneDecimal(avg), '',
+        return stat(formatSpeed(avg, units), speedUnit,
             key: const Key('avgMaxTile'),
-            detail: speedUnit,
-            more: [MapStatPart(oneDecimal(max), separator: '/')]);
+            label: 'AVG',
+            detail: 'MAX ${formatSpeed(max, units)}');
       case HomeTile.elevation:
         final m =
             ref.watch(rideMetricsProvider.select((m) => m.elevationMeters));
@@ -682,9 +681,11 @@ class HomeTileView extends ConsumerWidget {
                   color: color),
         );
       case HomeTile.tempWind:
-        // TEMP and WIND side by side: the temperature, then the wind as the
-        // WIND tile shows it (coloured by the side it hits from, the arrow
-        // where it blows; standing still, where it comes from). One credit.
+        // Like CHAIN: the temperature big; the wind small on the label line,
+        // as the WIND tile shows it (coloured by the side it hits from, the
+        // arrow where it blows; standing still, where it comes from). The
+        // label line has no room for the credit, so it's on the map's credit
+        // line (WeatherCredit).
         final (c, wind) = ref.watch(currentWeatherProvider.select((w) {
           final c = w.current;
           return (
@@ -695,33 +696,32 @@ class HomeTileView extends ConsumerWidget {
           );
         }));
         final heading = ref.watch(travelHeadingProvider);
-        MapStatPart? windPart;
+        String? windText;
+        Color? windColor;
+        Widget? windArrow;
         if (wind != null) {
           final (kmh, from) = wind;
-          final side = heading == null ? null : windSideOf(kmh, from, heading);
-          final color = windSideColor(side);
-          windPart = MapStatPart(
-            speedInUnits(kmh, units).round().toString(),
-            unit: speedUnit,
-            color: color,
-            trailing: heading == null
-                ? Text(compassName(from),
-                    key: const Key('airWindFrom'),
-                    style:
-                        const TextStyle(fontSize: 13, color: kCalmWindColor))
-                : WindArrow(
-                    key: const Key('airWindArrow'),
-                    degrees: windArrowDegrees(from, heading),
-                    color: color,
-                    size: 20),
-          );
+          final speed = '${speedInUnits(kmh, units).round()} $speedUnit';
+          if (heading == null) {
+            windText = '${compassName(from)} $speed';
+          } else {
+            windColor = windSideColor(windSideOf(kmh, from, heading));
+            windText = speed;
+            windArrow = WindArrow(
+                key: const Key('tempWindArrow'),
+                degrees: windArrowDegrees(from, heading),
+                color: windColor,
+                size: 15);
+          }
         }
         return stat(
           c == null ? '—' : formatTemperature(c, units),
           c == null ? '' : units.temperatureLabel,
           key: const Key('tempWindTile'),
-          detail: 'Open-Meteo',
-          more: [?windPart],
+          label: 'TEMP',
+          detail: windText,
+          detailColor: windColor,
+          detailLeading: windArrow,
         );
       case HomeTile.rideProfile:
         // The ride's profile in its speed colours, with the height here, the
@@ -862,10 +862,11 @@ class MapStat extends StatelessWidget {
     required this.value,
     required this.unit,
     this.detail,
+    this.detailColor,
+    this.detailLeading,
     this.emphasized = false,
     this.valueColor,
     this.trailing,
-    this.more = const [],
     this.onTap,
     this.onLongPress,
   });
@@ -874,12 +875,15 @@ class MapStat extends StatelessWidget {
   final String value;
   final String unit;
 
-  /// More values after the first, on the same line (AVG/MAX's top speed,
-  /// AIR's wind): two tiles' values in one.
-  final List<MapStatPart> more;
-
-  /// A second, small value at the right of the label line (CHAIN's total).
+  /// A second, small value at the right of the label line (CHAIN's total,
+  /// AVG/MAX's top speed, TEMP/WIND's wind).
   final String? detail;
+
+  /// The [detail]'s colour (the wind's side), else the label's.
+  final Color? detailColor;
+
+  /// Before the [detail] (TEMP/WIND's wind arrow).
+  final Widget? detailLeading;
   final bool emphasized;
 
   /// Shown after the value (TIME's start/stop icon).
@@ -909,33 +913,24 @@ class MapStat extends StatelessWidget {
       fontWeight: FontWeight.w600,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
-    // The value line's height at full size: a line scaled down to fit (two
-    // values in one tile) keeps it, so the tile stays as tall as the others
-    // in its row.
-    final lineHeight = MediaQuery.textScalerOf(context)
-            .scale(valueStyle?.fontSize ?? 24) *
-        (valueStyle?.height ?? 1.2);
-    // A value, its unit and what follows it.
-    List<Widget> part(MapStatPart p) => [
-          Text(
-            p.value,
-            style: valueStyle?.copyWith(
-                color: p.color ??
-                    (emphasized ? theme.colorScheme.primary : Colors.white)),
-          ),
-          if (p.unit.isNotEmpty) ...[
-            const SizedBox(width: 3),
-            Text(
-              p.unit,
-              style:
-                  theme.textTheme.bodySmall?.copyWith(color: Colors.white38),
-            ),
-          ],
-          if (p.trailing != null) ...[
-            const SizedBox(width: 4),
-            p.trailing!,
-          ],
-        ];
+    // The value line's and the label line's heights at full size, measured
+    // as a Text lays them out: a line scaled down to fit (a narrow phone, a
+    // long label or detail) keeps its height, so the tile stays as tall as
+    // the others in its row.
+    final scaler = MediaQuery.textScalerOf(context);
+    double heightOf(TextStyle? style) {
+      final painter = TextPainter(
+          text: TextSpan(text: '0', style: style),
+          textScaler: scaler,
+          textDirection: TextDirection.ltr)
+        ..layout();
+      final h = painter.height;
+      painter.dispose();
+      return h;
+    }
+
+    final lineHeight = heightOf(valueStyle);
+    final labelLineHeight = heightOf(theme.textTheme.labelMedium);
     final tile = Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
@@ -949,7 +944,9 @@ class MapStat extends StatelessWidget {
           // The label scales down rather than overflow (AVG/MAX on a narrow
           // phone, or with large system text), leaving the detail some room.
           LayoutBuilder(
-            builder: (context, c) => Row(
+            builder: (context, c) => ConstrainedBox(
+              constraints: BoxConstraints(minHeight: labelLineHeight),
+              child: Row(
               mainAxisSize:
                   detail == null ? MainAxisSize.min : MainAxisSize.max,
               children: [
@@ -979,19 +976,31 @@ class MapStat extends StatelessWidget {
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerRight,
-                      child: Text(
-                        detail!,
-                        key: const Key('mapStatDetail'),
-                        maxLines: 1,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: Colors.white60,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (detailLeading != null) ...[
+                            detailLeading!,
+                            const SizedBox(width: 2),
+                          ],
+                          Text(
+                            detail!,
+                            key: const Key('mapStatDetail'),
+                            maxLines: 1,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: detailColor ?? Colors.white60,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 ],
               ],
+            ),
             ),
           ),
           ConstrainedBox(
@@ -1005,20 +1014,25 @@ class MapStat extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.baseline,
                   textBaseline: TextBaseline.alphabetic,
                   children: [
-                    ...part(MapStatPart(value,
-                        unit: unit, color: valueColor, trailing: trailing)),
-                    for (final p in more) ...[
-                      if (p.separator == null)
-                        const SizedBox(width: 10)
-                      else ...[
-                        const SizedBox(width: 4),
-                        Text(p.separator!,
-                            style: valueStyle?.copyWith(
-                                color: Colors.white38,
-                                fontWeight: FontWeight.w300)),
-                        const SizedBox(width: 4),
-                      ],
-                      ...part(p),
+                    Text(
+                      value,
+                      style: valueStyle?.copyWith(
+                          color: valueColor ??
+                              (emphasized
+                                  ? theme.colorScheme.primary
+                                  : Colors.white)),
+                    ),
+                    if (unit.isNotEmpty) ...[
+                      const SizedBox(width: 3),
+                      Text(
+                        unit,
+                        style: theme.textTheme.bodySmall
+                            ?.copyWith(color: Colors.white38),
+                      ),
+                    ],
+                    if (trailing != null) ...[
+                      const SizedBox(width: 4),
+                      trailing!,
                     ],
                   ],
                 ),
@@ -1039,23 +1053,4 @@ class MapStat extends StatelessWidget {
       ),
     );
   }
-}
-
-/// One more value on a [MapStat]'s line: its [unit], [color] (white by
-/// default) and [trailing] widget (an arrow); after a [separator] ("/"), or
-/// else after a gap.
-class MapStatPart {
-  const MapStatPart(
-    this.value, {
-    this.unit = '',
-    this.color,
-    this.trailing,
-    this.separator,
-  });
-
-  final String value;
-  final String unit;
-  final Color? color;
-  final Widget? trailing;
-  final String? separator;
 }

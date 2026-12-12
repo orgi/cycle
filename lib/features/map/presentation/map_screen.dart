@@ -31,8 +31,10 @@ import '../../places/application/ride_places_providers.dart';
 import '../../radar/presentation/radar_credit.dart';
 import '../../radar/presentation/radar_overlay.dart';
 import '../../tracks/application/oruxmaps_import_service.dart';
+import '../../weather/presentation/map_wind_arrow.dart';
 import '../../weather/presentation/route_weather_sheet.dart';
 import '../../weather/presentation/weather_info_sheet.dart';
+import '../../weather/presentation/weather_credit.dart';
 import '../../tracks/application/oruxmaps_providers.dart';
 import '../../routing/application/follow_route_providers.dart';
 import '../../routing/domain/follow_route.dart';
@@ -599,6 +601,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
       ));
     });
     final batteryTest = ref.watch(batteryTestProvider);
+    final windArrow = ref.watch(settingsProvider.select((s) => s.windArrow));
     // A battery test that ended with the phone switching off: announce the
     // result once, the first time the home screen is up again.
     ref.listen(unseenShutdownResultProvider, (_, next) {
@@ -886,6 +889,17 @@ class _MapScreenState extends ConsumerState<MapScreen>
                       ),
                     ),
                   ),
+                // Where the wind blows, north up, at the right below the
+                // top tiles (from the layers menu).
+                if (windArrow)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 4, right: 4),
+                      child: MapWindArrow(
+                          onTap: () => unawaited(showWeatherInfo(context))),
+                    ),
+                  ),
                 // Recenter button: shown once you've panned away
                 // (follow paused). Tap to recentre on your location and
                 // resume following.
@@ -910,6 +924,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
           // navigation bar (see osmCreditLayout). The rain radar's credit
           // (CC BY), while it's on, on the same line to the left; on a
           // narrow phone its status is shortened, never the credit.
+          // Open-Meteo's (CC BY) for weather without a credit of its own
+          // beside it (the wind arrow, the TEMP/WIND tile) before OSM's.
           Positioned(
             left: 8,
             right: 8,
@@ -922,6 +938,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
                     child: RadarCredit(),
                   ),
                 ),
+                WeatherCredit(),
                 SizedBox(width: 8),
                 OsmAttribution(),
               ],
@@ -1068,20 +1085,23 @@ class _MapPickerMenu extends ConsumerWidget {
   }
 }
 
-/// App-bar menu for what the map shows: the rain radar on top of it, and the
-/// installed maps ("Manage maps…"). The icon is filled while the radar is on.
+/// App-bar menu for what the map shows: the rain radar and the wind arrow on
+/// top of it, and the installed maps ("Manage maps…"). The icon is filled
+/// while either is on.
 class _MapLayersMenu extends ConsumerWidget {
   const _MapLayersMenu();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final radar = ref.watch(settingsProvider.select((s) => s.radarOverlay));
+    final (radar, wind) = ref.watch(
+        settingsProvider.select((s) => (s.radarOverlay, s.windArrow)));
     return PopupMenuButton<String>(
       key: const Key('mapLayersMenu'),
-      icon: Icon(radar ? Icons.layers : Icons.layers_outlined),
+      icon: Icon(radar || wind ? Icons.layers : Icons.layers_outlined),
       tooltip: 'Map layers',
       onSelected: (value) => switch (value) {
         'radar' => ref.read(settingsProvider.notifier).setRadarOverlay(!radar),
+        'wind' => ref.read(settingsProvider.notifier).setWindArrow(!wind),
         _ => context.push('/maps'),
       },
       itemBuilder: (_) => [
@@ -1090,6 +1110,12 @@ class _MapLayersMenu extends ConsumerWidget {
           value: 'radar',
           checked: radar,
           child: const Text('Rain radar'),
+        ),
+        CheckedPopupMenuItem<String>(
+          key: const Key('windArrowToggleItem'),
+          value: 'wind',
+          checked: wind,
+          child: const Text('Wind arrow'),
         ),
         const PopupMenuDivider(),
         const PopupMenuItem<String>(

@@ -123,6 +123,16 @@ void main() {
     expect(on == d, isFalse);
   });
 
+  test('wind arrow on the map: off by default, round trip', () {
+    const d = AppSettings();
+    expect(d.windArrow, isFalse);
+    expect(AppSettings.fromJson(const {'units': 'metric'}).windArrow, isFalse);
+    final on = d.copyWith(windArrow: true);
+    expect(on.toJson()['wind_arrow'], isTrue);
+    expect(AppSettings.fromJson(on.toJson()), on);
+    expect(on == d, isFalse);
+  });
+
   test('snow on the radar: on by default, round trip', () {
     const d = AppSettings();
     expect(d.radarSnow, isTrue);

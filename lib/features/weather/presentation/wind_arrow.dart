@@ -29,15 +29,19 @@ class WindArrow extends StatelessWidget {
     required this.degrees,
     required this.color,
     this.size = 22,
+    this.shadows,
   });
 
   final double degrees;
   final Color color;
   final double size;
 
+  /// Around the arrow, e.g. a dark glow so it reads over the map.
+  final List<Shadow>? shadows;
+
   @override
   Widget build(BuildContext context) => Transform.rotate(
     angle: degrees * 3.141592653589793 / 180,
-    child: Icon(Icons.navigation, size: size, color: color),
+    child: Icon(Icons.navigation, size: size, color: color, shadows: shadows),
   );
 }

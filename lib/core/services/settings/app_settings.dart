@@ -76,6 +76,7 @@ class AppSettings {
     this.placesEnabled = true,
     this.radarOverlay = false,
     this.radarSnow = true,
+    this.windArrow = false,
     this.legacyBikeSettings,
   });
 
@@ -154,6 +155,11 @@ class AppSettings {
   /// [radarOverlay] on.
   final bool radarSnow;
 
+  /// Whether the home map shows a see-through arrow where the wind blows
+  /// (north up), from Open-Meteo's weather for the rider's area — the same
+  /// request as the TEMP/WIND tiles. Off by default.
+  final bool windArrow;
+
   /// [continueRideWithinMinutes] as a duration, or null when off.
   Duration? get continueRideWindow => continueRideWithinMinutes > 0
       ? Duration(minutes: continueRideWithinMinutes)
@@ -183,6 +189,7 @@ class AppSettings {
     bool? placesEnabled,
     bool? radarOverlay,
     bool? radarSnow,
+    bool? windArrow,
   }) =>
       AppSettings(
         units: units ?? this.units,
@@ -206,6 +213,7 @@ class AppSettings {
         placesEnabled: placesEnabled ?? this.placesEnabled,
         radarOverlay: radarOverlay ?? this.radarOverlay,
         radarSnow: radarSnow ?? this.radarSnow,
+        windArrow: windArrow ?? this.windArrow,
         legacyBikeSettings: legacyBikeSettings,
       );
 
@@ -225,6 +233,7 @@ class AppSettings {
         'places': placesEnabled,
         'radar_overlay': radarOverlay,
         'radar_snow': radarSnow,
+        'wind_arrow': windArrow,
         ...?legacyBikeSettings?.toJson(),
       };
 
@@ -249,6 +258,7 @@ class AppSettings {
         placesEnabled: json['places'] as bool? ?? true,
         radarOverlay: json['radar_overlay'] as bool? ?? false,
         radarSnow: json['radar_snow'] as bool? ?? true,
+        windArrow: json['wind_arrow'] as bool? ?? false,
         legacyBikeSettings: _legacyBikeKeys.any(json.containsKey)
             ? BikeSettings.fromJson(json)
             : null,
@@ -282,6 +292,7 @@ class AppSettings {
       other.placesEnabled == placesEnabled &&
       other.radarOverlay == radarOverlay &&
       other.radarSnow == radarSnow &&
+      other.windArrow == windArrow &&
       other.legacyBikeSettings == legacyBikeSettings;
 
   @override
@@ -301,5 +312,6 @@ class AppSettings {
       placesEnabled,
       radarOverlay,
       radarSnow,
+      windArrow,
       legacyBikeSettings);
 }

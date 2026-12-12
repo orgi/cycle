@@ -199,6 +199,20 @@ void main() {
     expect((await store.load()).radarSnow, isFalse);
   });
 
+  testWidgets('the wind arrow switch: off by default, says what is sent',
+      (tester) async {
+    final store = FakeSettingsStore();
+    await pumpSettings(tester, store);
+    final wind = find.byKey(const Key('windArrowSwitch'));
+    await tester.scrollUntilVisible(wind, 200);
+    expect(tester.widget<SwitchListTile>(wind).value, isFalse);
+    expect(find.descendant(of: wind, matching: find.textContaining('Open-Meteo')),
+        findsOneWidget);
+    await tester.tap(wind);
+    await tester.pumpAndSettle();
+    expect((await store.load()).windArrow, isTrue);
+  });
+
   testWidgets('About shows the app name Radl and the version', (tester) async {
     await pumpSettings(tester, FakeSettingsStore());
     final about = find.byKey(const Key('appVersionTile'));

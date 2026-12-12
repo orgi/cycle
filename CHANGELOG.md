@@ -8,6 +8,23 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-13
+
+### Added
+- A wind arrow on the map (layers menu → "Wind arrow", or Settings → Appearance): a
+  see-through arrow at the right below the top tiles, pointing where the wind blows with north
+  up, the wind speed under it. While riding it's red into your face, amber from the side and
+  green from behind; standing it's white. It works standing still too (the tiles' arrows need a
+  direction of travel). Tap: the weather details. Same Open-Meteo request as TEMP and WIND.
+
+### Changed
+- AVG/MAX and the temperature + wind tile now look like CHAIN: one value big, the other small
+  at the right of the label line.
+  - AVG/MAX: AVG big (as on the AVG tile), "MAX 41.26" small.
+  - TEMP/WIND (was AIR): the temperature big; the wind small with its arrow, coloured by the
+    side it hits you from ("W 18 km/h" when standing). Its "Open-Meteo" credit is now on the
+    map's credit line, beside OpenStreetMap's.
+
 ## [0.24.0] - 2026-12-12
 
 ### Added
@@ -978,7 +995,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/orgi/cycle/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/orgi/cycle/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/orgi/cycle/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/orgi/cycle/compare/v0.21.0...v0.22.0

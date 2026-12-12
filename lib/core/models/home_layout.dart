@@ -8,8 +8,8 @@ enum HomeTile {
   avgSpeed('avg', 'AVG', 'Average speed', 'Average moving speed'),
   maxSpeed('max', 'MAX', 'Top speed', 'Fastest speed of the ride'),
   avgMaxSpeed('avg_max', 'AVG/MAX', 'Average + top speed',
-      'AVG and MAX in one tile: the average moving speed and the fastest of '
-          'the ride'),
+      'AVG with MAX small beside its label, like CHAIN\'s total: the average '
+          'moving speed, and the fastest of the ride'),
   elevation('elev', 'ELEV', 'Elevation', 'Current height above sea level'),
   climb('climb', 'CLIMB', 'Climb', 'How far up this ride has gone'),
   heartRate('hr', 'HR', 'Heart rate', 'From a heart-rate sensor'),
@@ -24,10 +24,10 @@ enum HomeTile {
       'Where the wind hits you from: red against you, amber from the side, '
           'green from behind; the arrow shows where it blows. From '
           'Open-Meteo (gets your area, about 2 km). Tap: details'),
-  tempWind('temp_wind', 'AIR', 'Temperature + wind',
-      'TEMP and WIND in one tile: the air temperature, and the wind coloured '
-          'by where it hits you from. From Open-Meteo (gets your area, about '
-          '2 km). Tap: details'),
+  tempWind('temp_wind', 'TEMP/WIND', 'Temperature + wind',
+      'TEMP with the wind small beside its label: its arrow and speed, '
+          'coloured by where it hits you from. From Open-Meteo (gets your '
+          'area, about 2 km). Tap: details'),
   rideProfile('ride_profile', 'RIDE', 'Ride elevation profile',
       'Height from the start of the ride until now, coloured by speed, with '
           'the height here, the climb so far and the gradient (on a followed '

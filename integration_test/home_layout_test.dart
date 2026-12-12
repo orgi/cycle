@@ -71,7 +71,7 @@ void main() {
     await tester.tap(tile('bottom', 1, 1));
     await tester.pumpAndSettle();
     await choose(tester, 'homeTileOption_avg_max');
-    expect(find.text('AVG/MAX'), findsOneWidget);
+    expect(find.byKey(const Key('avgMaxTile')), findsOneWidget);
     await tester.tap(tile('bottom', 1, 2));
     await tester.pumpAndSettle();
     await choose(tester, 'homeTileOption_climb');
@@ -147,12 +147,15 @@ void main() {
         .painter! as ProfilePainter;
     expect(chart.speedBands, isNotEmpty);
     expect(chart.speedBands.map((b) => b.argb).toSet(), {speedColorArgb(18)});
-    // AVG/MAX: both 18 km/h, one decimal.
-    expect(
-        find.descendant(
-            of: find.byKey(const Key('avgMaxTile')),
-            matching: find.text('18.0')),
-        findsNWidgets(2));
+    // AVG/MAX: AVG big, MAX on the label line — both 18 km/h (the fixes
+    // are 5.004 m apart, so AVG reads 18.01).
+    final avgMax = find.byKey(const Key('avgMaxTile'));
+    Finder inAvgMax(RegExp text) => find.descendant(
+        of: avgMax,
+        matching: find.byWidgetPredicate(
+            (w) => w is Text && text.hasMatch(w.data ?? '')));
+    expect(inAvgMax(RegExp(r'^18\.0\d$')), findsOneWidget);
+    expect(inAvgMax(RegExp(r'^MAX 18\.0\d$')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('rideTimeTile')));
     await tester.pumpAndSettle();

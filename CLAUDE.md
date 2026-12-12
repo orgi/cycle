@@ -621,7 +621,7 @@ Store-readiness work so far: Komoot upload removed (unofficial API), iOS volume 
 (guideline 2.5.9), Elements map themes replaced by mapsforge's LGPL ones (licence). Still open
 (see the store-launch plan): open-source licences screen, OpenAndroMaps permission for in-app downloads, a store build
 without `MANAGE_EXTERNAL_STORAGE`, privacy policy (it must name what leaves the phone: the radar's
-512 km tiles from EUMETNET, the TEMP/WIND tiles' ~2 km position + height to Open-Meteo, the radar
+512 km tiles from EUMETNET, the TEMP/WIND tiles' and the map wind arrow's ~2 km position + height to Open-Meteo, the radar
 snow's grid-cell centres (≥ 0.05°, where the radar sees rain in the area shown) to Open-Meteo, the
 followed route's points every 5 km (~2 km grid) with their heights to Open-Meteo for the WEATHER tile).
 **Licence: GPL-3.0-or-later** (`LICENSE` is the verbatim FSF text, so GitHub detects it; keep
@@ -1648,17 +1648,21 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
 
 * **Combined tiles, and the RIDE profile's header** (0.23.0; asked for "to reduce the number
   of widgets needed"). All old tiles stay; these are added.
-  * **AVG/MAX** (`HomeTile.avgMaxSpeed`, id `avg_max`): both on one value line
-    (`MapStat.more`, a `MapStatPart` after a "/"), **one decimal** (AVG and MAX have two: at
-    two the pair shrank to ~75 % in a third of a row), the unit as the label line's `detail`.
-  * **AIR** (`HomeTile.tempWind`, id `temp_wind`): TEMP's value, then WIND's (a `MapStatPart`
-    in the wind colour, arrow or compass word trailing) from the same `currentWeatherProvider`
-    — TEMP, WIND and AIR together cost one request; a tap opens the weather sheet. **Labelled
-    AIR, not WEATHER:** the "Open-Meteo" credit (CC BY, next to the data) shares the label
-    line, and beside a 7-letter label it scaled to ~0.55 in a third of a 411 dp row; WEATHER
-    is the route forecast's label too.
+  * **Combined tiles look like CHAIN since 0.25.0** — one value big, the other small at the
+    right of the label line (`MapStat.detail`, with `detailColor`/`detailLeading`). 0.23.0
+    put both values on the value line (`MapStatPart`, removed); the rider didn't like it.
+    **AVG/MAX** (`HomeTile.avgMaxSpeed`, id `avg_max`; shown label "AVG"): AVG as on its own
+    tile, "MAX 41.26" as the detail. **TEMP/WIND** (`HomeTile.tempWind`, id `temp_wind`,
+    picker label "TEMP/WIND" — "AIR" in 0.23/0.24; shown label "TEMP"): the temperature big,
+    the wind as the detail ("18 km/h" after a small `WindArrow` in the side's colour; standing
+    "W 18 km/h"), from the same `currentWeatherProvider` — TEMP, WIND, TEMP/WIND and the map
+    arrow together cost one request. Its label line has no room for the "Open-Meteo" credit,
+    so it's on the map's credit line (`WeatherCredit`, below).
   * `MapStat`'s label scales down (leaving `_minDetail` 30 dp to a detail) instead of
-    overflowing — "AVG/MAX" overflowed a 320 px row in the widget tests' font.
+    overflowing, and **both lines keep their full-size height** (measured with a
+    `TextPainter`, as a `Text` lays them out — a guessed `fontSize × 1.2` was 0.08 px off and
+    the widget test caught it): a scaled-down line doesn't make its tile shorter than the rest
+    of its row.
   * **RIDE profile** (`ElevationProfileStrip.stats`): ELEV (shown before a ride too), CLIMB
     and GRADE in the header, one line scaled down as a whole (strip 88 dp instead of 76);
     high/low labels at the chart's right for both profiles. **Speed colours:** each live
@@ -1696,6 +1700,21 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     menu, ridden with flat GPS heights: 8 % up, -4 % down, off the route the GPS's 0, back down
     the hill -8). `tool/itest` turns desktop Linux off in its throwaway container: Flutter
     otherwise downloaded the Linux engine every run, and that download stalled twice.
+  * **Wind arrow on the map** (0.25.0; `MapWindArrow`, `weather_credit.dart`; switch
+    `AppSettings.windArrow`, off by default — the layers menu's "Wind arrow" and Settings →
+    Appearance). Asked for because the tiles' arrows only show while riding (they're relative
+    to the direction of travel; standing they show a compass word). A see-through
+    `WindArrow` (56 dp, 75 % opaque, dark glow, no box) where the wind **blows, north up**
+    (`windArrowDegrees(from, 0)` — the map never rotates), the speed under it, in the
+    `belowTop` column at the right below the top tiles (before the recenter button); coloured
+    by `windSideOf` while there's a travel heading, white standing; a tap opens the weather
+    sheet. **Credit:** `WeatherCredit` ("Open-Meteo", the OSM credit's style, tap = the
+    weather sheet) left of the OSM credit while the arrow is on or the layout has TEMP/WIND,
+    except while the radar's credit already names Open-Meteo (snow data in use). Tests:
+    `map_wind_arrow_test` (direction north up whatever the heading, colours, mph, tap, the
+    credit's rule — mutation-checked), the switch in `settings_screen_test`, the setting in
+    `app_settings_test`, GUI `wind_test` (layers menu → the arrow points west in an easterly
+    while the tile arrows turn with the rider; red then green; one request; the credit).
   * **Heights from a terrain model instead of the GPS — tried, not adopted (2026-12).**
     Copernicus GLO-30 (free licence, attribution; on AWS as 1° COGs, `copernicus-dem-30m`,
     float32 Deflate + predictor 3, 1024 px tiles, ~41.5 MB a 1° tile; the 90 m one ~5 MB)
@@ -1707,10 +1726,10 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     the licence for an app to redistribute is unclear). The vendored mapsforge has no
     hillshading/.hgt code, so a model wouldn't come with the map either.
   * Tests: unit (`GradeMeter`, the builder's speeds and `RideElevation` in `elevation_test`,
-    `profileSpeedBands` in `track_segments_test`), widget (AVG/MAX, AIR and the RIDE header +
+    `profileSpeedBands` in `track_segments_test`), widget (AVG/MAX, TEMP/WIND and the RIDE header +
     speed colours in `home_overlay_test`, incl. 320 px screens), GUI (`home_layout_test`: AVG/MAX
     added, a 20 % hill then flat — GRADE 20 then 0, the profile in 18 km/h's colour;
-    `wind_test`: AIR beside WIND, same request, same arrow). Not yet seen on a phone.
+    `wind_test`: TEMP/WIND beside WIND, same request, same arrow). Not yet seen on a phone.
 
 ## Known gotchas
 

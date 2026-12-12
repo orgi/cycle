@@ -847,34 +847,34 @@ void main() {
         .remove(const TilePos(bottom, 1, 2));
     final riding = metrics.copyWith(
         avgSpeedMps: 23.44 / 3.6, maxSpeedMps: 41.26 / 3.6);
+    final tile = find.byKey(const Key('avgMaxTile'));
+    Finder inTile(String t) => find.descendant(of: tile, matching: find.text(t));
+    String detail(WidgetTester tester) => tester
+        .widget<Text>(find.descendant(
+            of: tile, matching: find.byKey(const Key('mapStatDetail'))))
+        .data!;
 
-    testWidgets('both speeds, one decimal; the unit on the label line',
+    testWidgets(
+        'like CHAIN: AVG big as on its own tile, MAX small on the label line',
         (tester) async {
       await pump(tester, layout: avgMax, ride: riding);
-      final tile = find.byKey(const Key('avgMaxTile'));
-      Finder inTile(String t) =>
-          find.descendant(of: tile, matching: find.text(t));
-      expect(inTile('AVG/MAX'), findsOneWidget);
-      expect(inTile('23.4'), findsOneWidget);
-      expect(inTile('/'), findsOneWidget);
-      expect(inTile('41.3'), findsOneWidget);
-      expect(
-          find.descendant(
-              of: tile, matching: find.byKey(const Key('mapStatDetail'))),
-          findsOneWidget);
+      expect(inTile('AVG'), findsOneWidget);
+      expect(inTile('23.44'), findsOneWidget);
       expect(inTile('km/h'), findsOneWidget);
-      // AVG before MAX, on one line.
-      expect(tester.getCenter(inTile('23.4')).dx,
-          lessThan(tester.getCenter(inTile('41.3')).dx));
-      expect(tester.getCenter(inTile('23.4')).dy,
-          tester.getCenter(inTile('41.3')).dy);
+      expect(detail(tester), 'MAX 41.26');
+      // MAX on the label line, above and smaller than AVG.
+      final max = find.byKey(const Key('mapStatDetail'));
+      expect(tester.getCenter(max).dy,
+          lessThan(tester.getCenter(inTile('23.44')).dy));
+      expect(tester.getSize(max).height,
+          lessThan(tester.getSize(inTile('23.44')).height));
       await container
           .read(settingsProvider.notifier)
           .update(const AppSettings(units: UnitSystem.imperial));
       await tester.pumpAndSettle();
-      expect(inTile('14.6'), findsOneWidget);
-      expect(inTile('25.6'), findsOneWidget);
+      expect(inTile('14.56'), findsOneWidget);
       expect(inTile('mph'), findsOneWidget);
+      expect(detail(tester), 'MAX 25.64');
     });
 
     testWidgets('three tiles in a row of a narrow phone: smaller, never cut',
@@ -886,17 +886,25 @@ void main() {
           layout: HomeLayout.standard
               .replace(const TilePos(bottom, 1, 1), HomeTile.avgMaxSpeed),
           ride: riding);
-      expect(find.text('41.3'), findsOneWidget);
+      final max = tester.renderObject<RenderParagraph>(find.descendant(
+          of: find.descendant(
+              of: tile, matching: find.byKey(const Key('mapStatDetail'))),
+          matching: find.byType(RichText)));
+      expect(max.didExceedMaxLines, isFalse);
+      expect(tester.getSize(tile).height,
+          tester.getSize(tileAt(bottom, 1, 0)).height);
       expect(tester.takeException(), isNull);
     });
   });
 
-  group('AIR tile (temperature + wind)', () {
-    final airLayout = HomeLayout.standard
+  group('TEMP/WIND tile', () {
+    final layout = HomeLayout.standard
         .replace(const TilePos(bottom, 1, 2), HomeTile.tempWind);
     final at = DateTime.utc(2026, 12, 10, 8, 0);
     final tile = find.byKey(const Key('tempWindTile'));
     Finder inTile(String t) => find.descendant(of: tile, matching: find.text(t));
+    final windFinder =
+        find.descendant(of: tile, matching: find.byKey(const Key('mapStatDetail')));
 
     Future<void> show(WidgetTester tester,
         {double? tempC = 4.6,
@@ -906,7 +914,7 @@ void main() {
         VoidCallback? Function(HomeTile tile)? onTileTap}) async {
       await tester.pumpWidget(const SizedBox());
       await pump(tester,
-          layout: airLayout,
+          layout: layout,
           overrides: [
             currentWeatherProvider.overrideWith(() => _Weather(
                 tempC == null
@@ -923,28 +931,30 @@ void main() {
           onTileTap: onTileTap);
     }
 
-    Color windColor(WidgetTester tester) =>
-        tester.widget<Text>(inTile('20')).style!.color!;
+    Text wind(WidgetTester tester) => tester.widget<Text>(windFinder);
     WindArrow arrow(WidgetTester tester) =>
-        tester.widget<WindArrow>(find.byKey(const Key('airWindArrow')));
+        tester.widget<WindArrow>(find.byKey(const Key('tempWindArrow')));
 
     testWidgets(
-        'the temperature, then the wind as WIND shows it; one credit; a tap '
-        'is for the details', (tester) async {
+        'like CHAIN: the temperature big, the wind small on the label line as '
+        'WIND shows it; a tap is for the details', (tester) async {
       final tapped = <HomeTile>[];
       await show(tester, onTileTap: (t) => () => tapped.add(t));
-      expect(inTile('AIR'), findsOneWidget);
-      expect(inTile('Open-Meteo'), findsOneWidget);
+      expect(inTile('TEMP'), findsOneWidget);
       expect(inTile('5'), findsOneWidget);
       expect(inTile('°C'), findsOneWidget);
-      expect(inTile('20'), findsOneWidget);
-      expect(inTile('km/h'), findsOneWidget);
+      expect(wind(tester).data, '20 km/h');
       // Riding east into an easterly: red, the arrow at the rider.
-      expect(windColor(tester), kHeadwindColor);
+      expect(wind(tester).style!.color, kHeadwindColor);
       expect(arrow(tester).degrees, 180);
       expect(arrow(tester).color, kHeadwindColor);
-      expect(tester.getCenter(inTile('5')).dx,
-          lessThan(tester.getCenter(inTile('20')).dx));
+      // On the label line, before the wind's speed.
+      expect(tester.getCenter(windFinder).dy,
+          lessThan(tester.getCenter(inTile('5')).dy));
+      expect(tester.getCenter(find.byKey(const Key('tempWindArrow'))).dx,
+          lessThan(tester.getCenter(windFinder).dx));
+      // The credit isn't on the tile (no room): it's on the map's credit line.
+      expect(inTile('Open-Meteo'), findsNothing);
       await tester.tap(tile);
       expect(tapped, [HomeTile.tempWind]);
     });
@@ -952,24 +962,21 @@ void main() {
     testWidgets('from behind green; standing: where it comes from',
         (tester) async {
       await show(tester, from: 270, heading: 90);
-      expect(windColor(tester), kTailwindColor);
+      expect(wind(tester).style!.color, kTailwindColor);
       expect(arrow(tester).degrees, 0);
       await show(tester, from: 266, heading: null);
-      expect(find.byKey(const Key('airWindArrow')), findsNothing);
-      expect(find.byKey(const Key('airWindFrom')), findsOneWidget);
-      expect(inTile('W'), findsOneWidget);
-      expect(windColor(tester), kCalmWindColor);
+      expect(find.byKey(const Key('tempWindArrow')), findsNothing);
+      expect(wind(tester).data, 'W 20 km/h');
     });
 
     testWidgets('no wind in the answer: the temperature alone; nothing yet: '
-        'a dash, the credit still there', (tester) async {
+        'a dash', (tester) async {
       await show(tester, kmh: null, tempC: -3.4);
       expect(inTile('-3'), findsOneWidget);
-      expect(inTile('km/h'), findsNothing);
+      expect(windFinder, findsNothing);
       await show(tester, kmh: null, tempC: null);
       expect(inTile('—'), findsOneWidget);
       expect(inTile('°C'), findsNothing);
-      expect(inTile('Open-Meteo'), findsOneWidget);
     });
 
     testWidgets('three tiles in a row of a narrow phone: smaller, never cut',
@@ -978,12 +985,9 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await show(tester);
-      final credit = tester.renderObject<RenderParagraph>(find.descendant(
-          of: find.descendant(
-              of: tile, matching: find.byKey(const Key('mapStatDetail'))),
-          matching: find.byType(RichText)));
-      expect(credit.didExceedMaxLines, isFalse);
-      // Scaled down to fit, still as tall as DIST beside it.
+      final text = tester.renderObject<RenderParagraph>(
+          find.descendant(of: windFinder, matching: find.byType(RichText)));
+      expect(text.didExceedMaxLines, isFalse);
       expect(tester.getSize(tile).height,
           tester.getSize(tileAt(bottom, 1, 0)).height);
       expect(tester.takeException(), isNull);
