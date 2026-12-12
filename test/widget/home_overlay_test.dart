@@ -720,22 +720,70 @@ void main() {
       [HomeTile.routeProfile]
     ]);
 
-    testWidgets('the route\'s: climb and distance still ahead', (tester) async {
-      final halfway = route.points[2].distanceFromStartMeters;
-      await pump(tester, layout: routeRow, overrides: [
+    // On the route at its 3rd point (on the way up: 20 m every 111 m), or
+    // 80 m beside it there.
+    List onRoute({bool off = false}) {
+      final at = route.points[2].distanceFromStartMeters;
+      return [
         followRouteProvider.overrideWith(() => _Following(route)),
         routeProgressProvider.overrideWithValue(RouteProgress(
           nearestSegmentIndex: 2,
-          crossTrackMeters: 3,
-          traveledMeters: halfway,
-          remainingMeters: route.totalMeters - halfway,
-          offRoute: false,
+          crossTrackMeters: off ? 80 : 3,
+          traveledMeters: at,
+          remainingMeters: route.totalMeters - at,
+          offRoute: off,
         )),
-      ]);
+      ];
+    }
+
+    testWidgets(
+        'the route\'s: climb and distance still to go, the gradient here',
+        (tester) async {
+      await pump(tester, layout: routeRow, overrides: onRoute());
       expect(find.text('ROUTE'), findsOneWidget);
+      expect(find.text('TO GO'), findsOneWidget);
       // 100 m of climb, 40 of it done.
-      expect(find.textContaining('↑ 60 m to go'), findsOneWidget);
-      expect(find.textContaining('0.89 km'), findsOneWidget);
+      expect(text(tester, 'routeProfileClimb'), '↑ 60');
+      expect(text(tester, 'routeProfileLeft'), '0.89');
+      expect(find.text('km'), findsOneWidget);
+      // 20 m up over 111 m, from the route's heights.
+      expect(text(tester, 'routeProfileGrade'), '18');
+      expect(find.text('%'), findsOneWidget);
+    });
+
+    testWidgets(
+        'riding the route the other way: its gradient turned round, on both '
+        'profiles', (tester) async {
+      await pump(tester,
+          layout: const HomeLayout(top: [], bottom: [
+            [HomeTile.routeProfile],
+            [HomeTile.rideProfile],
+          ]),
+          ride: ride,
+          overrides: [
+            ...onRoute(),
+            travelHeadingProvider.overrideWith(() => _Heading(180)),
+          ]);
+      expect(text(tester, 'routeProfileGrade'), '-18');
+      expect(text(tester, 'rideProfileGrade'), '-18');
+    });
+
+    testWidgets('the route\'s: no gradient off the route', (tester) async {
+      await pump(tester, layout: routeRow, overrides: onRoute(off: true));
+      expect(text(tester, 'routeProfileClimb'), '↑ 60');
+      expect(text(tester, 'routeProfileGrade'), '—');
+      expect(find.text('%'), findsNothing);
+    });
+
+    testWidgets(
+        'the ride\'s gradient is the route\'s on a followed route with '
+        'heights, the GPS\'s off it', (tester) async {
+      await pump(tester, layout: rideRow, ride: ride, overrides: onRoute());
+      expect(text(tester, 'rideProfileGrade'), '18');
+      await tester.pumpWidget(const SizedBox());
+      await pump(tester,
+          layout: rideRow, ride: ride, overrides: onRoute(off: true));
+      expect(text(tester, 'rideProfileGrade'), '-3');
     });
 
     testWidgets(

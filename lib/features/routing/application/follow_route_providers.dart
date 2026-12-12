@@ -8,6 +8,7 @@ import '../../../core/services/incoming_gpx_service.dart';
 import '../../../core/services/route_import_service.dart';
 import '../../dashboard/application/ride_providers.dart';
 import '../../map/application/map_providers.dart';
+import '../../weather/application/wind_providers.dart';
 import '../domain/follow_route.dart';
 import '../domain/ghost_rider.dart';
 import '../domain/gpx_route_parser.dart';
@@ -189,6 +190,22 @@ final routeProgressProvider = Provider<RouteProgress?>((ref) {
   final sample = ref.watch(currentPositionProvider).value;
   if (sample == null) return null;
   return RouteNavigator(route).locate(sample.latitude, sample.longitude);
+});
+
+/// The road's gradient where the rider is, from the followed route's own
+/// heights (whole percent, uphill positive in the direction ridden — see
+/// [FollowRoute.gradeForRider]): better than the GPS heights' (`GradeMeter`)
+/// — no noise, no lag. Null without a followed route with heights, before a
+/// fix, or off the route (its gradient isn't the road's then).
+final routeGradeProvider = Provider.autoDispose<int?>((ref) {
+  final route = ref.watch(followRouteProvider);
+  final progress = ref.watch(routeProgressProvider);
+  if (route == null || progress == null || progress.offRoute) return null;
+  return route
+      .gradeForRider(progress.traveledMeters,
+          segmentIndex: progress.nearestSegmentIndex,
+          headingDegrees: ref.watch(travelHeadingProvider))
+      ?.round();
 });
 
 /// The ghost rider's live position + how far ahead/behind you are.

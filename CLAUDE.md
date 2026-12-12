@@ -1678,6 +1678,34 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     hysteresis the shown value changed every 2.5 s, with it every 5 s. Those heights are
     whole metres (before 0.9.0's NMEA heights); re-run such a replay on newer rides, or look
     at the iPhone's, before shortening the window.
+  * **A followed route's gradient** (0.24.0, `FollowRoute.gradeAt` → `routeGradeProvider`):
+    from the GPX's own heights over **100 m centred** on the rider's place on the route
+    (`RouteProgress.traveledMeters`; the window is cut short at the route's ends; null
+    without heights or off the route) — **turned round when riding against the route there**
+    (`gradeForRider`: the travel heading vs. the matched segment's bearing, > 90° apart):
+    `RouteNavigator` is stateless and matches the nearest segment, which on an out-and-back is
+    either leg, and a route can be ridden backwards; same road, same heights, opposite sign.
+    No heading yet = the route's way. Planned heights come from a terrain model — smooth,
+    no lag — so the window barely matters: on a 45 km Komoot GPX (a point every ~30 m) the
+    shown percent changed ~4 times a km at 50, 100 and 200 m alike. The ROUTE profile's
+    header shows it (TO GO: climb + distance left, then GRADE; a `ProfileStat` with an empty
+    label goes on from the one before), and **RIDE's GRADE prefers it** over `GradeMeter`'s
+    while on such a route. Tests: `gradeAt` in `follow_route_test`, the ROUTE header and
+    RIDE's choice on/off the route in `home_overlay_test` (mutation-checked), GUI
+    `integration_test/route_profile_test.dart` (a GPX with heights imported through the follow
+    menu, ridden with flat GPS heights: 8 % up, -4 % down, off the route the GPS's 0, back down
+    the hill -8). `tool/itest` turns desktop Linux off in its throwaway container: Flutter
+    otherwise downloaded the Linux engine every run, and that download stalled twice.
+  * **Heights from a terrain model instead of the GPS — tried, not adopted (2026-12).**
+    Copernicus GLO-30 (free licence, attribution; on AWS as 1° COGs, `copernicus-dem-30m`,
+    float32 Deflate + predictor 3, 1024 px tiles, ~41.5 MB a 1° tile; the 90 m one ~5 MB)
+    against the 54-ride commute reference above: heights within 1.8 m median / 4.6 m one in
+    ten, gradient over 150 m 1.3 / 4.6 % — no better than the live GPS window — and the worst
+    places are all the model being **higher** (up to +27 m): it's a **surface** model (trees,
+    buildings). Worth trying only with a **bare-earth** model (LiDAR DTMs: Bavaria's DGM1,
+    Austria's 10 m ALS DTM; compiled e.g. by "Sonny" as .hgt, which OpenAndroMaps uses, but
+    the licence for an app to redistribute is unclear). The vendored mapsforge has no
+    hillshading/.hgt code, so a model wouldn't come with the map either.
   * Tests: unit (`GradeMeter`, the builder's speeds and `RideElevation` in `elevation_test`,
     `profileSpeedBands` in `track_segments_test`), widget (AVG/MAX, AIR and the RIDE header +
     speed colours in `home_overlay_test`, incl. 320 px screens), GUI (`home_layout_test`: AVG/MAX

@@ -726,8 +726,10 @@ class HomeTileView extends ConsumerWidget {
       case HomeTile.rideProfile:
         // The ride's profile in its speed colours, with the height here, the
         // climb so far and the gradient on top: ELEV, CLIMB and a gradient in
-        // one tile. The height shows before a ride too.
-        final (profile, climb, height, grade) = ref.watch(rideMetricsProvider
+        // one tile. The height shows before a ride too. On a followed route
+        // with heights, the gradient is the route's (no GPS noise, no lag).
+        final routeGrade = ref.watch(routeGradeProvider);
+        final (profile, climb, height, gpsGrade) = ref.watch(rideMetricsProvider
             .select((m) => (
                   m.elevationProfile,
                   m.climbMeters,
@@ -735,6 +737,7 @@ class HomeTileView extends ConsumerWidget {
                   m.gradePercent,
                 )));
         final unit = units.elevationLabel;
+        final grade = routeGrade ?? gpsGrade;
         return _gestures(ElevationProfileStrip(
           label: tile.label,
           profile: profile,
@@ -767,17 +770,29 @@ class HomeTileView extends ConsumerWidget {
                 : 'This route has no heights',
           ));
         }
+        // The climb and distance still to go, and the road's gradient here
+        // from the route's own heights (none off the route).
         final traveled = progress?.traveledMeters;
         final profile = _chartProfile(route);
         final ahead = route.climbRemainingMeters(traveled ?? 0);
         final left = progress?.remainingMeters ?? route.totalMeters;
+        final grade = ref.watch(routeGradeProvider);
         return _gestures(ElevationProfileStrip(
           label: tile.label,
           profile: profile,
           totalMeters: route.totalMeters,
           markerMeters: traveled,
-          caption: '↑ ${elevation(ahead)} ${units.elevationLabel} to go · '
-              '${formatDistance(left / 1000, units)} ${units.distanceLabel}',
+          stats: [
+            ProfileStat(
+                'TO GO', '↑ ${elevation(ahead)}', units.elevationLabel,
+                key: const Key('routeProfileClimb')),
+            ProfileStat('', formatDistance(left / 1000, units),
+                units.distanceLabel,
+                key: const Key('routeProfileLeft')),
+            ProfileStat('GRADE', grade == null ? '—' : '$grade',
+                grade == null ? '' : '%',
+                key: const Key('routeProfileGrade')),
+          ],
           lowLabel: elevation(profile.minElevation),
           highLabel: elevation(profile.maxElevation),
         ));

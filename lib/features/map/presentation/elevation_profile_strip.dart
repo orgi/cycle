@@ -3,8 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/metrics/elevation.dart';
 import '../../tracks/presentation/widgets/track_segments.dart';
 
-/// One value in a profile strip's header: a small [label], the [value] and
-/// its [unit] (ELEV 612 m).
+/// One value in a profile strip's header: a small [label] (none: it goes on
+/// from the stat before), the [value] and its [unit] (ELEV 612 m).
 class ProfileStat {
   const ProfileStat(this.label, this.value, this.unit, {this.key});
 
@@ -177,9 +177,15 @@ class _StatsHeader extends StatelessWidget {
         children: [
           Text(label, style: labelStyle),
           for (final s in stats) ...[
-            const SizedBox(width: 14),
-            Text(s.label, style: labelStyle),
-            const SizedBox(width: 5),
+            // A stat without a label goes on from the one before (TO GO's
+            // distance after its climb).
+            if (s.label.isEmpty)
+              const SizedBox(width: 8)
+            else ...[
+              const SizedBox(width: 14),
+              Text(s.label, style: labelStyle),
+              const SizedBox(width: 5),
+            ],
             Text(s.value, key: s.key, style: valueStyle),
             if (s.unit.isNotEmpty) ...[
               const SizedBox(width: 2),

@@ -8,6 +8,20 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-12
+
+### Added
+- The route's elevation profile (ROUTE) shows the gradient where you are on the route, from
+  the route's own heights (Komoot & co. plan with a terrain model): no GPS jitter and no lag,
+  it changes as the road does. Ridden the other way (the route backwards, or the way back of
+  an out-and-back), it's turned round. None while you're off the route.
+- While you follow a route with heights, the RIDE profile's GRADE is the route's too; off the
+  route, or without one, it's the GPS's as before.
+
+### Changed
+- The ROUTE profile's header: TO GO with the climb and distance still to go, then GRADE, in
+  the same style as the RIDE profile's.
+
 ## [0.23.0] - 2026-12-12
 
 ### Added
@@ -964,7 +978,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/orgi/cycle/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/orgi/cycle/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/orgi/cycle/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/orgi/cycle/compare/v0.20.0...v0.21.0
