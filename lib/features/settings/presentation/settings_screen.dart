@@ -90,9 +90,10 @@ class SettingsScreen extends ConsumerWidget {
             secondary: const Icon(Icons.air),
             title: const Text('Wind arrow on the map'),
             subtitle: const Text(
-              'A see-through arrow where the wind blows, red into your face, '
-              'green from behind while riding. Sends your area (about 2 km) to '
-              'Open-Meteo, at most every 15 min — the same request as the '
+              'A small arrow beside your position: where the wind blows and '
+              'how strong. Riding, the more of it into your face the redder, '
+              'the more from behind the greener. Sends your area (about 2 km) '
+              'to Open-Meteo, at most every 15 min — the same request as the '
               'TEMP and WIND tiles.',
             ),
             value: settings.windArrow,

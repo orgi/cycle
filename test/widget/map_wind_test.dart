@@ -6,7 +6,7 @@ import 'package:cycle/features/radar/application/precip_providers.dart';
 import 'package:cycle/features/settings/application/settings_providers.dart';
 import 'package:cycle/features/weather/application/weather_providers.dart';
 import 'package:cycle/features/weather/application/wind_providers.dart';
-import 'package:cycle/features/weather/presentation/map_wind_arrow.dart';
+import 'package:cycle/features/weather/presentation/map_wind.dart';
 import 'package:cycle/features/weather/presentation/weather_credit.dart';
 import 'package:cycle/features/weather/presentation/wind_arrow.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -47,84 +47,105 @@ WeatherState _wind(double? kmh, {double from = 90}) => WeatherState(
 );
 
 void main() {
-  group('the wind arrow on the map', () {
-    Future<void> show(
-      WidgetTester tester, {
+  group('wind colour: by how much of it is into the face or from behind', () {
+    test('neutral without any along the way, full at 20 km/h', () {
+      expect(windColor(null), kCalmWindColor);
+      expect(windColor(0), kCalmWindColor);
+      expect(windColor(10), kLightHeadwindColor);
+      expect(windColor(20), kHeadwindColor);
+      expect(windColor(35), kHeadwindColor);
+      expect(windColor(-10), kLightTailwindColor);
+      expect(windColor(-20), kTailwindColor);
+      expect(windColor(0, neutral: Colors.white), Colors.white);
+      expect(windColor(null, neutral: Colors.white), Colors.white);
+    });
+
+    test('the more of it, the deeper — never back', () {
+      // Into the face: less and less green and blue (white → amber → red).
+      int gb(Color c) => (c.g * 255).round() + (c.b * 255).round();
+      // From behind: less and less red and blue (white → green).
+      int rb(Color c) => (c.r * 255).round() + (c.b * 255).round();
+      for (var k = 1; k <= 20; k++) {
+        expect(
+          gb(windColor(k.toDouble())),
+          lessThan(gb(windColor(k - 1.0))),
+          reason: '$k km/h head',
+        );
+        expect(
+          rb(windColor(-k.toDouble())),
+          lessThan(rb(windColor(1.0 - k))),
+          reason: '$k km/h tail',
+        );
+      }
+    });
+  });
+
+  group('the wind arrow at the dot (mapWindProvider)', () {
+    late int weatherBuilds;
+
+    Future<ProviderContainer> start({
       double? kmh = 20,
       double from = 90,
       double? heading,
-      AppSettings settings = const AppSettings(),
-      VoidCallback? onTap,
+      AppSettings settings = const AppSettings(windArrow: true),
     }) async {
-      await tester.pumpWidget(const SizedBox());
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            settingsStoreProvider.overrideWithValue(
-              FakeSettingsStore(settings),
-            ),
-            currentWeatherProvider.overrideWith(
-              () => _Weather(_wind(kmh, from: from)),
-            ),
-            travelHeadingProvider.overrideWith(() => _Heading(heading)),
-          ],
-          child: MaterialApp(
-            home: Scaffold(
-              body: Center(child: MapWindArrow(onTap: onTap)),
-            ),
-          ),
-        ),
+      weatherBuilds = 0;
+      final container = ProviderContainer(
+        overrides: [
+          settingsStoreProvider.overrideWithValue(FakeSettingsStore(settings)),
+          currentWeatherProvider.overrideWith(() {
+            weatherBuilds++;
+            return _Weather(_wind(kmh, from: from));
+          }),
+          travelHeadingProvider.overrideWith(() => _Heading(heading)),
+        ],
       );
-      await tester.pumpAndSettle();
+      addTearDown(container.dispose);
+      await container.read(settingsProvider.notifier).update(settings);
+      container.listen(mapWindProvider, (_, _) {});
+      return container;
     }
 
-    WindArrow arrow(WidgetTester tester) =>
-        tester.widget<WindArrow>(find.byKey(const Key('mapWindArrowIcon')));
-    Text speed(WidgetTester tester) =>
-        tester.widget<Text>(find.byKey(const Key('mapWindSpeed')));
-
-    testWidgets(
-      'points where the wind blows, north up; standing: white, see-through',
-      (tester) async {
-        // An easterly blows west.
-        await show(tester, from: 90);
-        expect(arrow(tester).degrees, 270);
-        expect(arrow(tester).color, Colors.white.withValues(alpha: 0.75));
-        expect(arrow(tester).shadows, isNotEmpty);
-        expect(speed(tester).data, '20 km/h');
-        // A northerly blows south — whichever way the rider is going.
-        await show(tester, from: 0, heading: 90);
-        expect(arrow(tester).degrees, 180);
-      },
-    );
-
-    testWidgets('riding: coloured by the side it hits from', (tester) async {
-      await show(tester, from: 90, heading: 90); // riding east, from the east
-      expect(arrow(tester).color, kHeadwindColor.withValues(alpha: 0.75));
-      expect(speed(tester).style!.color, kHeadwindColor);
-      await show(tester, from: 90, heading: 270);
-      expect(speed(tester).style!.color, kTailwindColor);
-      await show(tester, from: 90, heading: 0);
-      expect(speed(tester).style!.color, kSidewindColor);
-      // Hardly any wind: neutral.
-      await show(tester, kmh: 3, from: 90, heading: 90);
-      expect(speed(tester).style!.color, kCalmWindColor);
+    test('off: nothing, and no weather asked for', () async {
+      final c = await start(settings: const AppSettings());
+      expect(c.read(mapWindProvider), isNull);
+      expect(weatherBuilds, 0);
     });
 
-    testWidgets('mph with imperial units; nothing without wind; tap', (
-      tester,
-    ) async {
-      var taps = 0;
-      await show(
-        tester,
-        settings: const AppSettings(units: UnitSystem.imperial),
-        onTap: () => taps++,
+    test('where the wind blows, north up whatever the heading; white '
+        'standing', () async {
+      // An easterly blows west.
+      var c = await start(from: 90);
+      expect(c.read(mapWindProvider)!.towardDegrees, 270);
+      expect(c.read(mapWindProvider)!.colorArgb, Colors.white.toARGB32());
+      expect(c.read(mapWindProvider)!.label, '20 km/h');
+      c = await start(from: 0, heading: 90); // a northerly blows south
+      expect(c.read(mapWindProvider)!.towardDegrees, 180);
+    });
+
+    test('riding: by how much of it is into the face or from behind', () async {
+      Future<int> colour(double heading) async => (await start(
+        from: 90,
+        heading: heading,
+      )).read(mapWindProvider)!.colorArgb;
+      expect(await colour(90), kHeadwindColor.toARGB32()); // into it
+      expect(await colour(270), kTailwindColor.toARGB32()); // with it
+      expect(await colour(0), Colors.white.toARGB32()); // across
+      expect(
+        await colour(30), // 60° off: 10 of it into the face
+        kLightHeadwindColor.toARGB32(),
       );
-      expect(speed(tester).data, '12 mph');
-      await tester.tap(find.byKey(const Key('mapWindArrow')));
-      expect(taps, 1);
-      await show(tester, kmh: null);
-      expect(find.byKey(const Key('mapWindArrowIcon')), findsNothing);
+    });
+
+    test('mph with imperial units; nothing without wind', () async {
+      final c = await start(
+        settings: const AppSettings(
+          windArrow: true,
+          units: UnitSystem.imperial,
+        ),
+      );
+      expect(c.read(mapWindProvider)!.label, '12 mph');
+      expect((await start(kmh: null)).read(mapWindProvider), isNull);
     });
   });
 

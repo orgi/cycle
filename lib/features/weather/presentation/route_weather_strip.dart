@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/services/settings/app_settings.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/weather/hourly_forecast.dart';
-import '../../../core/weather/wind.dart';
 import '../../settings/application/settings_providers.dart';
 import '../application/route_weather_providers.dart';
 import '../domain/route_weather.dart';
@@ -262,8 +261,8 @@ class RouteWeatherPainter extends CustomPainter {
 
 /// An arrow where the wind blows, relative to the rider: with
 /// [rightIsAhead] the route runs to the right (the strip), otherwise up (the
-/// sheet: as on the handlebar). Long for strong wind; coloured by the side
-/// it comes from, like the WIND tile.
+/// sheet: as on the handlebar). Long for strong wind; coloured by how much
+/// of it is into the face or from behind, like the WIND tile.
 void paintWindArrow(
   Canvas canvas,
   Offset center,
@@ -275,9 +274,7 @@ void paintWindArrow(
   // Where it blows to, in (ahead, right of the rider).
   final ahead = -math.cos(rel), right = -math.sin(rel);
   final dir = rightIsAhead ? Offset(ahead, right) : Offset(right, -ahead);
-  final color = windSideColor(
-    windSideOf(w.windKmh, w.windFromDegrees, bearingDegrees),
-  );
+  final color = windColor(w.headwindKmh(bearingDegrees));
   final half = 3 + math.min(w.windKmh, 40) / 40 * 3.5;
   final tip = center + dir * half;
   final tail = center - dir * half;

@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:cycle/features/map/presentation/live_track_marker.dart';
+import 'package:cycle/features/weather/domain/map_wind.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mapsforge_flutter_core/model.dart';
 import 'package:mapsforge_flutter_core/projection.dart';
@@ -155,6 +156,98 @@ void main() {
           expect(alpha(ringed[x]), 0xFF, reason: 'pixel $x');
           expect(red(ringed[x]), lessThan(40), reason: 'pixel $x');
           expect(alpha(plain[x]), 0, reason: 'pixel $x');
+        }
+      });
+    });
+  });
+
+  group('wind arrow beside the dot', () {
+    const side = 200;
+    const c = side ~/ 2;
+
+    /// The dot (blue) at zoom 16 in the middle of the canvas, with [wind];
+    /// RGBA pixels by (x, y).
+    Future<int Function(int x, int y)> draw(MapWind? wind) async {
+      final projection = PixelProjection(16);
+      final position = at();
+      final p = projection.latLonToPixel(position);
+      final recorder = ui.PictureRecorder();
+      final dot = LivePositionMarker(
+        fillColor: 0xFF0000FF,
+        strokeColor: 0xFF0000FF,
+      )
+        ..position = position
+        ..wind = wind;
+      dot.render(
+        UiRenderContext(
+          canvas: UiCanvas(ui.Canvas(recorder), const ui.Size(200, 200)),
+          reference: Mappoint(p.x - c, p.y - c),
+          projection: projection,
+        ),
+      );
+      final image = await recorder.endRecording().toImage(side, side);
+      final bytes = (await image.toByteData())!;
+      image.dispose();
+      return (x, y) => bytes.getUint32((y * side + x) * 4);
+    }
+
+    // Pure red, to tell it from the blue dot and the dark edge.
+    MapWind blowing(double toward) =>
+        MapWind(towardDegrees: toward, colorArgb: 0xFFFF0000, label: '18 km/h');
+    bool isArrow(int rgba) =>
+        rgba >>> 24 > 200 && (rgba >> 16) & 0xFF < 60 && (rgba & 0xFF) > 200;
+    bool drawn(int rgba) => rgba & 0xFF > 0;
+
+    testWidgets('on the upwind side, pointing at the dot, the speed beyond',
+        (t) async {
+      await t.runAsync(() async {
+        // From the west, blowing east: the arrow left of the dot.
+        final east = await draw(blowing(90));
+        final arrow = [
+          for (var x = 0; x < c; x++)
+            if (isArrow(east(x, c))) x,
+        ];
+        expect(arrow, isNotEmpty);
+        // Its tip short of the dot; the arrow is the solid run behind it,
+        // about its length long.
+        final tip = arrow.last;
+        expect(tip, lessThan(c - 4));
+        var tail = tip;
+        while (isArrow(east(tail - 1, c))) {
+          tail--;
+        }
+        expect(tip - tail,
+            closeTo(LivePositionMarker.windArrowLength, 3));
+        // Nothing of it on the downwind side.
+        for (var x = c + 20; x < side; x++) {
+          expect(drawn(east(x, c)), isFalse, reason: 'pixel $x');
+        }
+        // The speed further out, upwind.
+        final text = [
+          for (var x = 0; x < tail - 2; x++)
+            for (var y = c - 5; y <= c + 5; y++)
+              if (isArrow(east(x, y))) x,
+        ];
+        expect(text, isNotEmpty);
+        expect(text.reduce((a, b) => a > b ? a : b), lessThan(tail));
+
+        // From the north, blowing south: above the dot.
+        final south = await draw(blowing(180));
+        expect([for (var y = 0; y < c; y++) if (isArrow(south(c, y))) y],
+            isNotEmpty);
+        for (var y = c + 20; y < side; y++) {
+          expect(drawn(south(c, y)), isFalse, reason: 'pixel $y');
+        }
+      });
+    });
+
+    testWidgets('without wind, only the dot', (t) async {
+      await t.runAsync(() async {
+        final plain = await draw(null);
+        for (var x = 0; x < side; x += 2) {
+          if ((x - c).abs() < 15) continue;
+          expect(drawn(plain(x, c)), isFalse, reason: 'pixel $x');
+          expect(drawn(plain(c, x)), isFalse, reason: 'pixel $x');
         }
       });
     });

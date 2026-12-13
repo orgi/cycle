@@ -10,7 +10,7 @@ import '../../settings/application/settings_providers.dart';
 import 'weather_info_sheet.dart';
 
 /// Whether the map's credit line names Open-Meteo: for its weather shown
-/// without a credit of its own beside it — the wind arrow (no label), and the
+/// without a credit of its own beside it — the wind arrow at the dot, and the
 /// TEMP/WIND tile, whose label line holds the wind. (TEMP and WIND keep the
 /// credit on their own label lines.) Not while the rain radar's credit already
 /// names Open-Meteo (the snow's data in use).

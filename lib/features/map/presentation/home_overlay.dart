@@ -649,9 +649,10 @@ class HomeTileView extends ConsumerWidget {
           detail: 'Open-Meteo',
         );
       case HomeTile.wind:
-        // The wind where the rider is, by the side it hits them from; the
-        // arrow where it blows, the direction of travel up. Standing still
-        // (no direction): where it comes from, in compass words.
+        // The wind where the rider is, coloured by how much of it is into
+        // the face or from behind (windColor); the arrow where it blows, the
+        // direction of travel up. Standing still (no direction): where it
+        // comes from, in compass words.
         final wind = ref.watch(currentWeatherProvider.select((w) {
           final c = w.current;
           return c?.windKmh == null || c?.windFromDegrees == null
@@ -663,8 +664,8 @@ class HomeTileView extends ConsumerWidget {
           return stat('—', '', key: const Key('windTile'), detail: 'Open-Meteo');
         }
         final (kmh, from) = wind;
-        final side = heading == null ? null : windSideOf(kmh, from, heading);
-        final color = windSideColor(side);
+        final color = windColor(
+            heading == null ? null : headwindPart(kmh, from, heading));
         return stat(
           speedInUnits(kmh, units).round().toString(),
           speedUnit,
@@ -682,7 +683,7 @@ class HomeTileView extends ConsumerWidget {
         );
       case HomeTile.tempWind:
         // Like CHAIN: the temperature big; the wind small on the label line,
-        // as the WIND tile shows it (coloured by the side it hits from, the
+        // as the WIND tile shows it (coloured by its head- or tailwind, the
         // arrow where it blows; standing still, where it comes from). The
         // label line has no room for the credit, so it's on the map's credit
         // line (WeatherCredit).
@@ -697,7 +698,7 @@ class HomeTileView extends ConsumerWidget {
         }));
         final heading = ref.watch(travelHeadingProvider);
         String? windText;
-        Color? windColor;
+        Color? windTint;
         Widget? windArrow;
         if (wind != null) {
           final (kmh, from) = wind;
@@ -705,12 +706,12 @@ class HomeTileView extends ConsumerWidget {
           if (heading == null) {
             windText = '${compassName(from)} $speed';
           } else {
-            windColor = windSideColor(windSideOf(kmh, from, heading));
+            windTint = windColor(headwindPart(kmh, from, heading));
             windText = speed;
             windArrow = WindArrow(
                 key: const Key('tempWindArrow'),
                 degrees: windArrowDegrees(from, heading),
-                color: windColor,
+                color: windTint,
                 size: 15);
           }
         }
@@ -720,7 +721,7 @@ class HomeTileView extends ConsumerWidget {
           key: const Key('tempWindTile'),
           label: 'TEMP',
           detail: windText,
-          detailColor: windColor,
+          detailColor: windTint,
           detailLeading: windArrow,
         );
       case HomeTile.rideProfile:

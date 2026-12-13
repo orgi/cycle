@@ -621,7 +621,7 @@ Store-readiness work so far: Komoot upload removed (unofficial API), iOS volume 
 (guideline 2.5.9), Elements map themes replaced by mapsforge's LGPL ones (licence). Still open
 (see the store-launch plan): open-source licences screen, OpenAndroMaps permission for in-app downloads, a store build
 without `MANAGE_EXTERNAL_STORAGE`, privacy policy (it must name what leaves the phone: the radar's
-512 km tiles from EUMETNET, the TEMP/WIND tiles' and the map wind arrow's ~2 km position + height to Open-Meteo, the radar
+512 km tiles from EUMETNET, the TEMP/WIND tiles' and the dot's wind arrow's ~2 km position + height to Open-Meteo, the radar
 snow's grid-cell centres (≥ 0.05°, where the radar sees rain in the area shown) to Open-Meteo, the
 followed route's points every 5 km (~2 km grid) with their heights to Open-Meteo for the WEATHER tile).
 **Licence: GPL-3.0-or-later** (`LICENSE` is the verbatim FSF text, so GitHub detects it; keep
@@ -1581,14 +1581,22 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     speed, else from the distance to the previous fix); stopped, the last direction is kept
     for 60 s (a traffic light), then there is none; `isAccurateEnough` fixes only.
   * **Sides** (`windSideOf`): < 5 km/h calm; within 45° of straight ahead = head, within 45°
-    of behind = tail, else side. Colours (`windSideColor`): head red `0xFFFF6B6B`, side amber,
-    tail green, calm/no direction white60 — also used by the route forecast's arrows. The
+    of behind = tail, else side — only for the sheet's words now. **Colours** (since 0.26.0,
+    asked for by the rider: "depend on the relative wind speed facing or from behind"):
+    `windColor(headwindPart(kmh, from, heading))` — the wind's part along the way
+    (speed × cos of the angle; + into the face, − from behind), white60 → amber
+    `0xFFFFD54F` at 10 km/h → red `0xFFFF6B6B` at `kFullWindKmh` (20) into the face,
+    white60 → light green at 10 → green `0xFF81C784` at 20 from behind; straight across
+    stays neutral. Used by WIND, TEMP/WIND, the weather sheet, the route forecast's arrows
+    and the arrow at the dot (neutral white there). 0.22-0.25 coloured by side (head red,
+    side amber, tail green), whatever the strength. The
     arrow (`WindArrow`, `Icons.navigation` turned `windArrowDegrees`) points where the wind
     **blows**, the way ahead up (a headwind points down, at the rider). Standing still the
     tile shows where the wind comes from as a compass word (`compassName`, 8 points) instead
     of an arrow — a north-up arrow would read as relative. Tap → the TEMP/WIND sheet ("Weather
     here", now scrollable — the wind line made it overflow on the 320 dp emulator): speed,
-    gusts, from where, "Riding W: from behind".
+    gusts, from where, "Riding W: from behind (25 km/h pushing)" / "against you (16 km/h
+    head-on)" — the part along the way the colour shows.
   * Tests: unit (`wind_test`, `travel_heading_test` — noise, turns, the traffic-light hold,
     bad fixes, no speed; the wind in `open_meteo_test` with a real answer
     `test/fixtures/open_meteo/current_wind.json`; mutation-checked), widget (WIND group in
@@ -1633,7 +1641,8 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
   * **UI:** `HomeTile.routeWeather` (id `route_weather`, wide, shown only while following,
     like ROUTE): bars for rain (blue) / snow (white) — faint for "likely" — the temperature
     line with its high/low (once if they round the same), wind arrows along the bottom with
-    the route running to the right (coloured like the WIND tile, `windSideOf`), "Open-Meteo"
+    the route running to the right (coloured like the WIND tile, `windColor` of the
+    stop's `headwindKmh`), "Open-Meteo"
     in the header (CC BY). Tap, or the follow menu's "Weather along the route": the sheet
     (a row per stop: distance, time, WMO icon, °, mm or cm · %, wind arrow with the route
     running up, km/h; what's sent; links).
@@ -1700,21 +1709,30 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     menu, ridden with flat GPS heights: 8 % up, -4 % down, off the route the GPS's 0, back down
     the hill -8). `tool/itest` turns desktop Linux off in its throwaway container: Flutter
     otherwise downloaded the Linux engine every run, and that download stalled twice.
-  * **Wind arrow on the map** (0.25.0; `MapWindArrow`, `weather_credit.dart`; switch
-    `AppSettings.windArrow`, off by default — the layers menu's "Wind arrow" and Settings →
-    Appearance). Asked for because the tiles' arrows only show while riding (they're relative
-    to the direction of travel; standing they show a compass word). A see-through
-    `WindArrow` (56 dp, 75 % opaque, dark glow, no box) where the wind **blows, north up**
-    (`windArrowDegrees(from, 0)` — the map never rotates), the speed under it, in the
-    `belowTop` column at the right below the top tiles (before the recenter button); coloured
-    by `windSideOf` while there's a travel heading, white standing; a tap opens the weather
-    sheet. **Credit:** `WeatherCredit` ("Open-Meteo", the OSM credit's style, tap = the
+  * **Wind arrow at the location dot** (0.26.0; 0.25.0 had a 56 dp widget at a fixed spot
+    below the top tiles — the rider asked for "a small arrow next to the current location
+    showing the wind speed instead"; switch `AppSettings.windArrow`, off by default — the
+    layers menu's "Wind arrow" and Settings → Appearance). Asked for because the tiles' arrows
+    only show while riding (they're relative to the direction of travel; standing they show
+    a compass word). `mapWindProvider` (`weather/presentation/map_wind.dart`, null while off —
+    then it doesn't watch the weather at all) → `MapWind` (where it blows **north up**,
+    `windArrowDegrees(from, 0)` — the map never rotates; colour `windColor` with a white
+    neutral; label "18 km/h") → `LivePositionMarker.wind`, set from `map_screen` with
+    `ref.listenManual` + `requestRepaint`, never a widget rebuild per fix. Drawn on the map
+    canvas with the dot (so it pans/zooms with it, the same size on screen at every zoom): a
+    24 px arrow on the dot's **upwind** side pointing at it — the wind blowing onto the rider
+    — with a dark edge, the speed (12 px bold, dark edge) beyond its tail; it isn't
+    tappable (the credit and the tiles open the sheet). **Credit:** `WeatherCredit` ("Open-Meteo", the OSM credit's style, tap = the
     weather sheet) left of the OSM credit while the arrow is on or the layout has TEMP/WIND,
     except while the radar's credit already names Open-Meteo (snow data in use). Tests:
-    `map_wind_arrow_test` (direction north up whatever the heading, colours, mph, tap, the
-    credit's rule — mutation-checked), the switch in `settings_screen_test`, the setting in
-    `app_settings_test`, GUI `wind_test` (layers menu → the arrow points west in an easterly
-    while the tile arrows turn with the rider; red then green; one request; the credit).
+    `map_wind_test` (the colour scale — exact stops, monotonic; the provider: off = no
+    weather asked, north up whatever the heading, colours, mph; the credit's rule),
+    `live_track_marker_test` (rendered: the arrow on the upwind side, its length, the speed
+    beyond, nothing downwind), `headwindPart` in `wind_test` — mutation-checked; the switch
+    in `settings_screen_test`, the setting in `app_settings_test`, GUI `wind_test` (layers
+    menu → the dot's arrow points west in a 25 km/h easterly while the tile arrows turn with
+    the rider; red into it, green with it, neutral across; one request; the credit; off
+    again).
   * **Heights from a terrain model instead of the GPS — tried, not adopted (2026-12).**
     Copernicus GLO-30 (free licence, attribution; on AWS as 1° COGs, `copernicus-dem-30m`,
     float32 Deflate + predictor 3, 1024 px tiles, ~41.5 MB a 1° tile; the 90 m one ~5 MB)

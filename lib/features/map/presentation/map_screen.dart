@@ -31,7 +31,7 @@ import '../../places/application/ride_places_providers.dart';
 import '../../radar/presentation/radar_credit.dart';
 import '../../radar/presentation/radar_overlay.dart';
 import '../../tracks/application/oruxmaps_import_service.dart';
-import '../../weather/presentation/map_wind_arrow.dart';
+import '../../weather/presentation/map_wind.dart';
 import '../../weather/presentation/route_weather_sheet.dart';
 import '../../weather/presentation/weather_info_sheet.dart';
 import '../../weather/presentation/weather_credit.dart';
@@ -130,6 +130,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
       ..addMarker(_track)
       ..addMarker(_me)
       ..topMarkers = [_track, _me];
+    // The wind arrow beside the dot (layers menu): redrawn in place, like
+    // the dot, never a widget rebuild per fix.
+    ref.listenManual(mapWindProvider, (_, wind) {
+      _me.wind = wind;
+      _markers.requestRepaint();
+    }, fireImmediately: true);
     _seedFromCurrentRecording();
     // Pick up a GPX / ride-backup / OruxMaps db / map install link the app was
     // opened/shared with.
@@ -601,7 +607,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
       ));
     });
     final batteryTest = ref.watch(batteryTestProvider);
-    final windArrow = ref.watch(settingsProvider.select((s) => s.windArrow));
     // A battery test that ended with the phone switching off: announce the
     // result once, the first time the home screen is up again.
     ref.listen(unseenShutdownResultProvider, (_, next) {
@@ -889,17 +894,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
                       ),
                     ),
                   ),
-                // Where the wind blows, north up, at the right below the
-                // top tiles (from the layers menu).
-                if (windArrow)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 4, right: 4),
-                      child: MapWindArrow(
-                          onTap: () => unawaited(showWeatherInfo(context))),
-                    ),
-                  ),
                 // Recenter button: shown once you've panned away
                 // (follow paused). Tap to recentre on your location and
                 // resume following.
@@ -925,7 +919,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
           // (CC BY), while it's on, on the same line to the left; on a
           // narrow phone its status is shortened, never the credit.
           // Open-Meteo's (CC BY) for weather without a credit of its own
-          // beside it (the wind arrow, the TEMP/WIND tile) before OSM's.
+          // beside it (the wind arrow at the dot, the TEMP/WIND tile) before
+          // OSM's.
           Positioned(
             left: 8,
             right: 8,

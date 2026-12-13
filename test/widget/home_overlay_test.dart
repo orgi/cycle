@@ -1023,7 +1023,8 @@ void main() {
     WindArrow arrow(WidgetTester tester) =>
         tester.widget<WindArrow>(find.byKey(const Key('windArrow')));
 
-    testWidgets('riding into it: red, the arrow at the rider', (tester) async {
+    testWidgets('riding straight into 20 km/h: full red, the arrow at the rider',
+        (tester) async {
       await show(tester, from: 90, heading: 90);
       expect(find.text('WIND'), findsOneWidget);
       expect(find.text('km/h'), findsWidgets);
@@ -1033,19 +1034,28 @@ void main() {
       expect(arrow(tester).color, kHeadwindColor);
     });
 
-    testWidgets('from behind green, from the side amber', (tester) async {
+    testWidgets(
+        'coloured by how much of it is along the way: from behind green, '
+        'straight from the side neutral, half as much into the face amber',
+        (tester) async {
       await show(tester, from: 270, heading: 90);
       expect(valueColor(tester), kTailwindColor);
       expect(arrow(tester).degrees, 0);
       await show(tester, from: 0, heading: 90);
-      expect(valueColor(tester), kSidewindColor);
+      // (cos 90° isn't exactly 0 in floating point: compare as drawn.)
+      expect(valueColor(tester).toARGB32(), kCalmWindColor.toARGB32());
       expect(arrow(tester).degrees, 90); // from the left, to the right
+      // 20 km/h 60° off ahead: 10 of it into the face.
+      await show(tester, from: 150, heading: 90);
+      expect(valueColor(tester).toARGB32(), kLightHeadwindColor.toARGB32());
+      expect(arrow(tester).color.toARGB32(), kLightHeadwindColor.toARGB32());
     });
 
-    testWidgets('light wind: neutral; standing: where it comes from',
+    testWidgets('light wind: hardly coloured; standing: where it comes from',
         (tester) async {
       await show(tester, kmh: 3, from: 90, heading: 90);
-      expect(arrow(tester).color, kCalmWindColor);
+      expect(arrow(tester).color, windColor(3));
+      expect(arrow(tester).color, isNot(kHeadwindColor));
       await show(tester, from: 266, heading: null);
       expect(find.byKey(const Key('windArrow')), findsNothing);
       expect(find.byKey(const Key('windFrom')), findsOneWidget);

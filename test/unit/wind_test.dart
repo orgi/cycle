@@ -45,4 +45,16 @@ void main() {
     expect(compassName(225), 'SW');
     expect(compassName(-90), 'W');
   });
+
+  test('the part along the way: into the face +, from behind −, across 0', () {
+    expect(headwindPart(20, 90, 90), closeTo(20, 1e-9));
+    expect(headwindPart(20, 270, 90), closeTo(-20, 1e-9));
+    expect(headwindPart(20, 0, 90), closeTo(0, 1e-9));
+    expect(headwindPart(20, 180, 90), closeTo(0, 1e-9));
+    // 60° off ahead, either side: half of it.
+    expect(headwindPart(20, 150, 90), closeTo(10, 1e-9));
+    expect(headwindPart(20, 30, 90), closeTo(10, 1e-9));
+    // Across north: from 350° riding 10° is 20° off.
+    expect(headwindPart(10, 350, 10), closeTo(10 * 0.9396926, 1e-6));
+  });
 }

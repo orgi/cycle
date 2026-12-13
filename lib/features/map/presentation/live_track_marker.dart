@@ -10,6 +10,7 @@ import 'package:mapsforge_flutter_renderer/ui.dart';
 import 'package:mapsforge_flutter_rendertheme/renderinstruction.dart';
 
 import '../../../core/utils/geo.dart';
+import '../../weather/domain/map_wind.dart';
 
 /// The ride being recorded, drawn as a line with direction chevrons — **append
 /// only**: a new fix extends the drawing, nothing already on screen moves.
@@ -254,9 +255,31 @@ class LivePositionMarker extends Marker<Object> {
   /// Where to draw the dot; null hides it.
   ILatLong? position;
 
+  /// The wind beside the dot (the layers menu's "Wind arrow"); null draws
+  /// none. A small arrow on the dot's **upwind** side pointing at it — the
+  /// wind blowing onto the rider — with its speed beyond, the same size on
+  /// screen at every zoom.
+  MapWind? wind;
+
   int? _zoom;
   double _radiusPx = 0;
   double _strokePx = 0;
+
+  // The wind's speed, laid out once per label/colour: a dark edge, then the
+  // text.
+  MapWind? _labelFor;
+  ui.Paragraph? _label;
+  ui.Paragraph? _labelEdge;
+
+  /// The wind arrow, in screen pixels: its length (tail to tip) and how far
+  /// its tip stays off the dot's edge.
+  static const double windArrowLength = 24;
+  static const double windArrowGap = 4;
+  static const double _windHead = 9;
+  static const double _windHalfHead = 6.5;
+  static const double _windShaft = 3;
+  static const double _windLabelGap = 2;
+  static const _windEdge = ui.Color(0xB3000000);
 
   @override
   Future<void> changeZoomlevel(int zoomlevel, PixelProjection projection) async {}
@@ -286,6 +309,8 @@ class LivePositionMarker extends Marker<Object> {
     final x = p.x - renderContext.reference.x;
     final y = p.y - renderContext.reference.y;
     final canvas = renderContext.canvas;
+    final w = wind;
+    if (w != null) _paintWind(canvas.expose(), x, y, w);
     if (haloColor != 0) {
       canvas.drawCircle(x, y, _radiusPx + _strokePx * 2,
           UiPaint.fill(color: haloColor));
@@ -295,6 +320,82 @@ class LivePositionMarker extends Marker<Object> {
       canvas.drawCircle(x, y, _radiusPx,
           UiPaint.stroke(color: strokeColor, strokeWidth: _strokePx));
     }
+  }
+
+  void _paintWind(ui.Canvas canvas, double x, double y, MapWind w) {
+    final a = w.towardDegrees * math.pi / 180;
+    // Where it blows, on screen (north up, y down); the arrow sits the other
+    // way from the dot.
+    final ux = math.sin(a), uy = -math.cos(a);
+    final tipAt = _radiusPx + _strokePx * 2 + windArrowGap;
+    final tip = ui.Offset(x - ux * tipAt, y - uy * tipAt);
+    final base = tip - ui.Offset(ux, uy) * _windHead;
+    final tailAt = tipAt + windArrowLength;
+    final tail = ui.Offset(x - ux * tailAt, y - uy * tailAt);
+    final side = ui.Offset(-uy, ux) * _windHalfHead;
+    final head = ui.Path()
+      ..moveTo(tip.dx, tip.dy)
+      ..lineTo((base + side).dx, (base + side).dy)
+      ..lineTo((base - side).dx, (base - side).dy)
+      ..close();
+    final color = ui.Color(w.colorArgb);
+    // A dark edge first, so it reads over light and dark map styles alike.
+    final edge = ui.Paint()
+      ..color = _windEdge
+      ..style = ui.PaintingStyle.stroke
+      ..strokeCap = ui.StrokeCap.round
+      ..strokeJoin = ui.StrokeJoin.round
+      ..isAntiAlias = true;
+    canvas
+      ..drawLine(tail, base, edge..strokeWidth = _windShaft + 3)
+      ..drawPath(head, edge..strokeWidth = 3)
+      ..drawLine(
+        tail,
+        base,
+        ui.Paint()
+          ..color = color
+          ..strokeWidth = _windShaft
+          ..strokeCap = ui.StrokeCap.round
+          ..isAntiAlias = true,
+      )
+      ..drawPath(
+        head,
+        ui.Paint()
+          ..color = color
+          ..isAntiAlias = true,
+      );
+
+    // The speed beyond the tail, whichever way the arrow points.
+    if (_labelFor != w) {
+      ui.Paragraph text(ui.Paint paint) =>
+          (ui.ParagraphBuilder(ui.ParagraphStyle(maxLines: 1))
+                ..pushStyle(ui.TextStyle(
+                  foreground: paint,
+                  fontSize: 12,
+                  fontWeight: ui.FontWeight.w700,
+                ))
+                ..addText(w.label))
+              .build()
+            ..layout(const ui.ParagraphConstraints(width: 400));
+      _label = text(ui.Paint()..color = color);
+      _labelEdge = text(ui.Paint()
+        ..color = _windEdge
+        ..style = ui.PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..strokeJoin = ui.StrokeJoin.round);
+      _labelFor = w;
+    }
+    final label = _label!;
+    final width = label.maxIntrinsicWidth, height = label.height;
+    final beyond = tailAt +
+        _windLabelGap +
+        ux.abs() * width / 2 +
+        uy.abs() * height / 2;
+    final at = ui.Offset(
+        x - ux * beyond - width / 2, y - uy * beyond - height / 2);
+    canvas
+      ..drawParagraph(_labelEdge!, at)
+      ..drawParagraph(label, at);
   }
 }
 

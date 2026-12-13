@@ -155,9 +155,10 @@ class AppSettings {
   /// [radarOverlay] on.
   final bool radarSnow;
 
-  /// Whether the home map shows a see-through arrow where the wind blows
-  /// (north up), from Open-Meteo's weather for the rider's area — the same
-  /// request as the TEMP/WIND tiles. Off by default.
+  /// Whether the home map shows a small arrow beside the location dot where
+  /// the wind blows (north up) with its speed, from Open-Meteo's weather for
+  /// the rider's area — the same request as the TEMP/WIND tiles. Off by
+  /// default.
   final bool windArrow;
 
   /// [continueRideWithinMinutes] as a duration, or null when off.

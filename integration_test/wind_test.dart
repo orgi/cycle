@@ -7,6 +7,8 @@ import 'package:cycle/core/models/home_layout.dart';
 import 'package:cycle/core/services/recording_foreground_service.dart';
 import 'package:cycle/core/weather/open_meteo.dart';
 import 'package:cycle/features/dashboard/application/ride_providers.dart';
+import 'package:cycle/features/map/presentation/live_track_marker.dart';
+import 'package:cycle/features/map/presentation/map_screen.dart';
 import 'package:cycle/features/sensors/application/sensor_providers.dart';
 import 'package:cycle/features/settings/application/bike_profile_providers.dart';
 import 'package:cycle/features/settings/application/settings_providers.dart';
@@ -26,8 +28,9 @@ import '../test/support/fakes.dart';
 /// wind from an Open-Meteo-shaped answer (through the real client and
 /// parser), the side it hits the rider from as they ride east, then west.
 /// The TEMP/WIND tile beside it shows the same on its label line, and the
-/// map's wind arrow (from the layers menu) where it blows, north up — all
-/// from the same request.
+/// wind arrow beside the location dot (from the layers menu) where it blows,
+/// north up — all from the same request. Colours by how much of the wind is
+/// into the face or from behind: a strong one full red/green, across neutral.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -35,8 +38,9 @@ void main() {
       find.byKey(Key('homeTile_${area}_${row}_$i'));
 
   testWidgets(
-      'add WIND and TEMP/WIND, switch on the map\'s wind arrow: red riding '
-      'into an easterly, green with it behind; the map arrow points west', (
+      'add WIND and TEMP/WIND, switch on the wind arrow at the dot: red '
+      'riding into an easterly, green with it behind, neutral across; the '
+      'dot\'s arrow points west', (
     tester,
   ) async {
     final location = FakeLocationService();
@@ -57,7 +61,7 @@ void main() {
           '"wind_speed_10m":"km/h","wind_direction_10m":"°",'
           '"wind_gusts_10m":"km/h"},"current":{"time":'
           '${step.millisecondsSinceEpoch ~/ 1000},"interval":900,'
-          '"temperature_2m":11.0,"wind_speed_10m":18.2,'
+          '"temperature_2m":11.0,"wind_speed_10m":25.2,'
           '"wind_direction_10m":90,"wind_gusts_10m":35.0}}',
           200,
           headers: {'content-type': 'application/json; charset=utf-8'},
@@ -117,18 +121,20 @@ void main() {
     await tester.tap(find.byKey(const Key('windArrowToggleItem')));
     await tester.pumpAndSettle();
 
-    // Riding at 25 km/h, a fix a second, [dx] metres east each.
+    // Riding at 25 km/h, a fix a second, [dx] metres east (or [dy] north)
+    // each.
     const lat = 43.7384, lon = 7.4246;
     final mLon = 111320 * math.cos(lat * math.pi / 180);
-    var east = 0.0;
+    var east = 0.0, north = 0.0;
     final t0 = DateTime.now().toUtc();
     var s = 0;
-    Future<void> ride(double dx, int fixes) async {
+    Future<void> ride(double dx, int fixes, {double dy = 0}) async {
       for (var i = 0; i < fixes; i++) {
         east += dx;
+        north += dy;
         location.emit(
           GeoSample(
-            latitude: lat,
+            latitude: lat + north / 111320,
             longitude: lon + east / mLon,
             time: t0.add(Duration(seconds: s++)),
             speedMps: 7,
@@ -148,7 +154,7 @@ void main() {
       var i = 0;
       i < 50 &&
           find
-              .descendant(of: windTile, matching: find.text('18'))
+              .descendant(of: windTile, matching: find.text('25'))
               .evaluate()
               .isEmpty;
       i++
@@ -162,7 +168,7 @@ void main() {
       'temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
     );
     expect(
-      find.descendant(of: windTile, matching: find.text('18')),
+      find.descendant(of: windTile, matching: find.text('25')),
       findsOneWidget,
     );
     expect(
@@ -171,7 +177,7 @@ void main() {
     );
     final airTile = find.byKey(const Key('tempWindTile'));
     final airArrow = find.byKey(const Key('tempWindArrow'));
-    for (final t in ['TEMP', '11', '°C', '18 km/h']) {
+    for (final t in ['TEMP', '11', '°C', '25 km/h']) {
       expect(
         find.descendant(of: airTile, matching: find.text(t)),
         findsOneWidget,
@@ -184,14 +190,12 @@ void main() {
       findsNothing,
     );
     expect(find.byKey(const Key('weatherCredit')), findsOneWidget);
-    // The map arrow: where the easterly blows, north up — west.
-    WindArrow mapArrow() =>
-        tester.widget<WindArrow>(find.byKey(const Key('mapWindArrowIcon')));
-    expect(mapArrow().degrees, 270);
-    expect(
-      tester.widget<Text>(find.byKey(const Key('mapWindSpeed'))).data,
-      '18 km/h',
-    );
+    // The arrow at the dot: where the easterly blows, north up — west.
+    final dot =
+        (tester.state(find.byType(MapScreen)) as dynamic).locationDot
+            as LivePositionMarker;
+    expect(dot.wind!.towardDegrees, 270);
+    expect(dot.wind!.label, '25 km/h');
     // East into an easterly: red, blowing at the rider.
     await ride(7, 1);
     expect(tester.widget<WindArrow>(arrow).color, kHeadwindColor);
@@ -200,8 +204,8 @@ void main() {
       tester.widget<WindArrow>(airArrow).degrees,
       tester.widget<WindArrow>(arrow).degrees,
     );
-    expect(mapArrow().color, kHeadwindColor.withValues(alpha: 0.75));
-    expect(mapArrow().degrees, 270);
+    expect(dot.wind!.colorArgb, kHeadwindColor.toARGB32());
+    expect(dot.wind!.towardDegrees, 270);
     // Pointing down: at the rider (± a degree of GPS bearing).
     expect(
       math.cos(tester.widget<WindArrow>(arrow).degrees * math.pi / 180),
@@ -212,29 +216,46 @@ void main() {
     await ride(-7, 6);
     expect(tester.widget<WindArrow>(arrow).color, kTailwindColor);
     expect(tester.widget<WindArrow>(airArrow).color, kTailwindColor);
-    // The map's still points west — it's north up, not the way ahead.
-    expect(mapArrow().color, kTailwindColor.withValues(alpha: 0.75));
-    expect(mapArrow().degrees, 270);
+    // The dot's still points west — it's north up, not the way ahead.
+    expect(dot.wind!.colorArgb, kTailwindColor.toARGB32());
+    expect(dot.wind!.towardDegrees, 270);
     // Pointing up: forward.
     expect(
       math.cos(tester.widget<WindArrow>(arrow).degrees * math.pi / 180),
       closeTo(1, 1e-3),
     );
 
-    // A tap: the details, with the side.
+    // A tap: the details, with how much of it is pushing.
     await tester.tap(windTile);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('weatherInfoSheet')), findsOneWidget);
     expect(
       tester.widget<Text>(find.byKey(const Key('weatherWindText'))).data,
-      'Wind 18 km/h from E, gusts 35 km/h. Riding W: from behind.',
+      'Wind 25 km/h from E, gusts 35 km/h. '
+      'Riding W: from behind (25 km/h pushing).',
     );
     await tester.tapAt(const Offset(10, 10)); // close the sheet
     await tester.pumpAndSettle();
-    // The map arrow opens the same details.
-    await tester.tap(find.byKey(const Key('mapWindArrow')));
+
+    // Turned north: straight across — neutral (± a degree of GPS bearing,
+    // a few tenths of a km/h along the way), the dot's white.
+    await ride(0, 6, dy: 7);
+    void neutral(Color c, double alpha) {
+      expect(c.r, closeTo(1, 0.03));
+      expect(c.g, closeTo(1, 0.03));
+      expect(c.b, closeTo(1, 0.1));
+      expect(c.a, closeTo(alpha, 0.03));
+    }
+
+    neutral(tester.widget<WindArrow>(arrow).color, kCalmWindColor.a);
+    neutral(Color(dot.wind!.colorArgb), 1);
+
+    // Off again from the layers menu: no arrow at the dot.
+    await tester.tap(find.byKey(const Key('mapLayersMenu')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('weatherInfoSheet')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('windArrowToggleItem')));
+    await tester.pumpAndSettle();
+    expect(dot.wind, isNull);
     expect(requests, hasLength(1));
     expect(tester.takeException(), isNull);
   });

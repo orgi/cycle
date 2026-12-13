@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'wind.dart';
+
 /// The weather at one moment and place, read from an [HourlyForecast].
 class WeatherAt {
   const WeatherAt({
@@ -46,7 +48,7 @@ class WeatherAt {
   /// The wind's part against a rider heading [bearingDegrees]: positive into
   /// the face, negative from behind.
   double headwindKmh(double bearingDegrees) =>
-      windKmh * math.cos((windFromDegrees - bearingDegrees) * math.pi / 180);
+      headwindPart(windKmh, windFromDegrees, bearingDegrees);
 }
 
 /// Open-Meteo's hourly forecast for one place.

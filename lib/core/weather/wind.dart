@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 /// Where the wind hits a rider from.
 enum WindSide {
   /// Into the face (within 45° of straight ahead).
@@ -23,6 +25,15 @@ double windAngle(double windFromDegrees, double headingDegrees) {
   final d = (windFromDegrees - headingDegrees) % 360; // 0…360
   return d > 180 ? d - 360 : d;
 }
+
+/// The part of [windKmh] from [windFromDegrees] along a rider heading
+/// [headingDegrees]: positive into the face, negative from behind, 0 straight
+/// from the side. What the rider feels as head- or tailwind.
+double headwindPart(
+  double windKmh,
+  double windFromDegrees,
+  double headingDegrees,
+) => windKmh * math.cos((windFromDegrees - headingDegrees) * math.pi / 180);
 
 /// The side [windKmh] from [windFromDegrees] hits a rider heading
 /// [headingDegrees] from.

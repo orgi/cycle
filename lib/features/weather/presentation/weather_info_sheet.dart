@@ -144,11 +144,15 @@ class _Wind extends StatelessWidget {
     final gust = c.gustKmh;
     final h = heading;
     final side = h == null ? null : windSideOf(c.windKmh!, from, h);
+    // How much of it is into the face or from behind: what the colour shows.
+    final along = h == null ? null : headwindPart(c.windKmh!, from, h);
     final where = switch (side) {
       null => 'The side shows once you ride.',
-      WindSide.head => 'Riding ${compassName(h!)}: against you.',
+      WindSide.head =>
+        'Riding ${compassName(h!)}: against you (${speed(along!)} head-on).',
       WindSide.side => 'Riding ${compassName(h!)}: from the side.',
-      WindSide.tail => 'Riding ${compassName(h!)}: from behind.',
+      WindSide.tail =>
+        'Riding ${compassName(h!)}: from behind (${speed(-along!)} pushing).',
       WindSide.calm => 'Riding ${compassName(h!)}: too light to matter.',
     };
     return Padding(
@@ -162,7 +166,7 @@ class _Wind extends StatelessWidget {
                 ? const Icon(Icons.air, size: 22)
                 : WindArrow(
                     degrees: windArrowDegrees(from, h),
-                    color: windSideColor(side),
+                    color: windColor(along),
                   ),
           ),
           const SizedBox(width: 8),

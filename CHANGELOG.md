@@ -8,6 +8,21 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-13
+
+### Changed
+- The wind arrow on the map is now a small arrow right beside your position, instead of the
+  large one below the top tiles. It sits on the side the wind comes from and points at you
+  (the wind blowing onto you), with the wind speed next to it. It moves and zooms with the
+  map; north is still up.
+- Wind colours now show how much of the wind is into your face or behind you, not just its
+  side. The more headwind, the deeper the colour: amber, then red (full at 20 km/h of it).
+  The more tailwind, the greener. A wind straight from the side stays neutral. This applies
+  to the WIND and TEMP/WIND tiles, the arrow at your position, the weather details and the
+  wind arrows of the forecast along a route.
+- The weather details say how much of the wind is head-on or pushing, e.g. "Riding W: from
+  behind (25 km/h pushing)".
+
 ## [0.25.0] - 2026-12-13
 
 ### Added
@@ -995,7 +1010,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/orgi/cycle/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/orgi/cycle/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/orgi/cycle/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/orgi/cycle/compare/v0.22.0...v0.23.0

@@ -111,10 +111,13 @@ void main() {
     await pump(tester, windy);
     expect(text(), 'Wind 21 km/h from W, gusts 46 km/h. '
         'The side shows once you ride.');
+    // With how much of it is head-on or pushing: what the colour shows.
     await pump(tester, windy, heading: 270);
-    expect(text(), endsWith('Riding W: against you.'));
+    expect(text(), endsWith('Riding W: against you (21 km/h head-on).'));
     await pump(tester, windy, heading: 90);
-    expect(text(), endsWith('Riding E: from behind.'));
+    expect(text(), endsWith('Riding E: from behind (21 km/h pushing).'));
+    await pump(tester, windy, heading: 306); // 40° off ahead: 0.77 of it
+    expect(text(), endsWith('Riding NW: against you (16 km/h head-on).'));
     await pump(tester, windy, heading: 180);
     expect(text(), endsWith('Riding S: from the side.'));
     expect(find.textContaining('10 m above ground'), findsOneWidget);
