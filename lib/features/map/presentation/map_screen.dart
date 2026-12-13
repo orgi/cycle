@@ -130,6 +130,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
       ..addMarker(_track)
       ..addMarker(_me)
       ..topMarkers = [_track, _me];
+    _me.avoid = [_track];
     // The wind arrow beside the dot (layers menu): redrawn in place, like
     // the dot, never a widget rebuild per fix.
     ref.listenManual(mapWindProvider, (_, wind) {
@@ -522,6 +523,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
         model.setPosition(MapPosition(start.latitude, start.longitude, 16));
       }
     }
+    // The wind arrow beside the dot keeps off the track and the route.
+    _me.avoid = [_track, ?_routeArrowsMarker];
     _markers.requestRepaint();
   }
 

@@ -1,6 +1,8 @@
 import 'dart:ui' as ui;
 
 import 'package:cycle/features/map/presentation/live_track_marker.dart';
+import 'package:cycle/features/map/presentation/route_arrows_marker.dart';
+import 'package:cycle/features/map/presentation/wind_spot.dart';
 import 'package:cycle/features/weather/domain/map_wind.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mapsforge_flutter_core/model.dart';
@@ -162,12 +164,15 @@ void main() {
   });
 
   group('wind arrow beside the dot', () {
-    const side = 200;
+    const side = 240;
     const c = side ~/ 2;
 
-    /// The dot (blue) at zoom 16 in the middle of the canvas, with [wind];
-    /// RGBA pixels by (x, y).
-    Future<int Function(int x, int y)> draw(MapWind? wind) async {
+    /// The dot (blue) at zoom 16 in the middle of the canvas, with [wind],
+    /// keeping clear of [avoid]; RGBA pixels by (x, y).
+    Future<int Function(int x, int y)> draw(
+      MapWind? wind, {
+      List<MapLine> avoid = const [],
+    }) async {
       final projection = PixelProjection(16);
       final position = at();
       final p = projection.latLonToPixel(position);
@@ -177,10 +182,11 @@ void main() {
         strokeColor: 0xFF0000FF,
       )
         ..position = position
-        ..wind = wind;
+        ..wind = wind
+        ..avoid = avoid;
       dot.render(
         UiRenderContext(
-          canvas: UiCanvas(ui.Canvas(recorder), const ui.Size(200, 200)),
+          canvas: UiCanvas(ui.Canvas(recorder), const ui.Size(240, 240)),
           reference: Mappoint(p.x - c, p.y - c),
           projection: projection,
         ),
@@ -192,51 +198,107 @@ void main() {
     }
 
     // Pure red, to tell it from the blue dot and the dark edge.
-    MapWind blowing(double toward) =>
-        MapWind(towardDegrees: toward, colorArgb: 0xFFFF0000, label: '18 km/h');
-    bool isArrow(int rgba) =>
+    MapWind blowing(double toward, {double? heading}) => MapWind(
+          towardDegrees: toward,
+          colorArgb: 0xFFFF0000,
+          label: '18 km/h',
+          headingDegrees: heading,
+        );
+    bool isRed(int rgba) =>
         rgba >>> 24 > 200 && (rgba >> 16) & 0xFF < 60 && (rgba & 0xFF) > 200;
     bool drawn(int rgba) => rgba & 0xFF > 0;
+    List<(int, int)> red(int Function(int, int) px) => [
+          for (var y = 0; y < side; y++)
+            for (var x = 0; x < side; x++)
+              if (isRed(px(x, y))) (x, y),
+        ];
 
-    testWidgets('on the upwind side, pointing at the dot, the speed beyond',
-        (t) async {
+    // Riding north: the track from 200 m south up to the dot, the route on
+    // 300 m north.
+    LiveTrackMarker trackFromSouth() => marker()
+      ..setAll([for (var m = 200; m >= 0; m -= 10) at(north: -m.toDouble())]);
+    RouteArrowsMarker routeNorth() => RouteArrowsMarker(
+          path: [at(), at(north: 300)],
+          color: 0xFF2196F3,
+        );
+
+    /// The arrow (the red pixels nearest the dot, one arrow length across)
+    /// and the speed (the red pixels beyond).
+    (List<(int, int)>, List<(int, int)>) split(List<(int, int)> pixels) {
+      final near = pixels.map((p) => p.$1).reduce((a, b) => a < b ? a : b);
+      final band = near + WindSpot.arrowLength ~/ 2 + 4;
+      return (
+        [for (final p in pixels) if (p.$1 <= band) p],
+        [for (final p in pixels) if (p.$1 > band + 2) p],
+      );
+    }
+
+    /// Is the arrow's head (its widest row) at the bottom?
+    bool pointsDown(List<(int, int)> arrow) {
+      final ys = arrow.map((p) => p.$2);
+      final top = ys.reduce((a, b) => a < b ? a : b);
+      final bottom = ys.reduce((a, b) => a > b ? a : b);
+      int width(int y) => arrow.where((p) => p.$2 == y).length;
+      var widest = top;
+      for (var y = top; y <= bottom; y++) {
+        if (width(y) > width(widest)) widest = y;
+      }
+      return widest > (top + bottom) / 2;
+    }
+
+    testWidgets(
+        'into a headwind on a road: beside it, not on the route ahead — '
+        'pointing where the wind blows, the speed further out', (t) async {
       await t.runAsync(() async {
-        // From the west, blowing east: the arrow left of the dot.
-        final east = await draw(blowing(90));
-        final arrow = [
-          for (var x = 0; x < c; x++)
-            if (isArrow(east(x, c))) x,
-        ];
-        expect(arrow, isNotEmpty);
-        // Its tip short of the dot; the arrow is the solid run behind it,
-        // about its length long.
-        final tip = arrow.last;
-        expect(tip, lessThan(c - 4));
-        var tail = tip;
-        while (isArrow(east(tail - 1, c))) {
-          tail--;
+        // Riding north, the wind from the north blowing south. On its upwind
+        // side (0.26.0) the arrow sat on the route ahead.
+        final px = await draw(blowing(180, heading: 0),
+            avoid: [trackFromSouth(), routeNorth()]);
+        final pixels = red(px);
+        expect(pixels, isNotEmpty);
+        // Right of the road, nothing of it on the road ahead or behind.
+        for (final (x, _) in pixels) {
+          expect(x, greaterThan(c + 5));
         }
-        expect(tip - tail,
-            closeTo(LivePositionMarker.windArrowLength, 3));
-        // Nothing of it on the downwind side.
-        for (var x = c + 20; x < side; x++) {
-          expect(drawn(east(x, c)), isFalse, reason: 'pixel $x');
+        for (var y = 0; y < side; y++) {
+          if ((y - c).abs() < 12) continue; // the dot
+          expect(isRed(px(c, y)), isFalse, reason: 'road pixel $y');
         }
-        // The speed further out, upwind.
-        final text = [
-          for (var x = 0; x < tail - 2; x++)
-            for (var y = c - 5; y <= c + 5; y++)
-              if (isArrow(east(x, y))) x,
-        ];
-        expect(text, isNotEmpty);
-        expect(text.reduce((a, b) => a > b ? a : b), lessThan(tail));
+        final (arrow, label) = split(pixels);
+        final ys = arrow.map((p) => p.$2).toList()..sort();
+        expect(ys.last - ys.first,
+            closeTo(WindSpot.arrowLength, 4)); // upright: north–south
+        expect(pointsDown(arrow), isTrue); // blowing south
+        expect(label, isNotEmpty);
+      });
+    });
 
-        // From the north, blowing south: above the dot.
-        final south = await draw(blowing(180));
-        expect([for (var y = 0; y < c; y++) if (isArrow(south(c, y))) y],
-            isNotEmpty);
-        for (var y = c + 20; y < side; y++) {
-          expect(drawn(south(c, y)), isFalse, reason: 'pixel $y');
+    testWidgets('a tailwind there: the same place, pointing up', (t) async {
+      await t.runAsync(() async {
+        final px = await draw(blowing(0, heading: 0),
+            avoid: [trackFromSouth(), routeNorth()]);
+        final pixels = red(px);
+        for (final (x, _) in pixels) {
+          expect(x, greaterThan(c + 5));
+        }
+        expect(pointsDown(split(pixels).$1), isFalse);
+      });
+    });
+
+    testWidgets('riding east on an east–west road: below it (right of the '
+        'way), the road clear', (t) async {
+      await t.runAsync(() async {
+        final road = marker()
+          ..setAll([for (var m = -200; m <= 200; m += 10) at(east: m.toDouble())]);
+        final px = await draw(blowing(90, heading: 90), avoid: [road]);
+        final pixels = red(px);
+        expect(pixels, isNotEmpty);
+        for (final (_, y) in pixels) {
+          expect(y, greaterThan(c + 5));
+        }
+        for (var x = 0; x < side; x++) {
+          if ((x - c).abs() < 12) continue;
+          expect(isRed(px(x, c)), isFalse, reason: 'road pixel $x');
         }
       });
     });

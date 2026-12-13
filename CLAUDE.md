@@ -1720,18 +1720,36 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     neutral; label "18 km/h") → `LivePositionMarker.wind`, set from `map_screen` with
     `ref.listenManual` + `requestRepaint`, never a widget rebuild per fix. Drawn on the map
     canvas with the dot (so it pans/zooms with it, the same size on screen at every zoom): a
-    24 px arrow on the dot's **upwind** side pointing at it — the wind blowing onto the rider
-    — with a dark edge, the speed (12 px bold, dark edge) beyond its tail; it isn't
-    tappable (the credit and the tiles open the sheet). **Credit:** `WeatherCredit` ("Open-Meteo", the OSM credit's style, tap = the
+    24 px arrow turned where the wind blows, dark edge, the speed (12 px bold, dark edge)
+    further out; it isn't tappable (the credit and the tiles open the sheet).
+    **Where: beside the dot, off the lines** (0.26.1, `WindSpot` in `wind_spot.dart`, pure +
+    unit-tested). 0.26.0 put it on the dot's upwind side pointing at it, i.e. on the route
+    ahead in a headwind and on the track behind in a tailwind — the rider: "should always
+    [be] next to the dot so it does not overlap with the track and/or route". One of 8
+    places around the dot (screen bearings 0…315); each scored by how far the nearby
+    segments stay from the arrow's room (a circle) and the speed's (a capsule). The lines:
+    `LivePositionMarker.avoid` = the track and the route (both `MapLine`: `segmentsNear` in
+    absolute pixels, `lineVersion`; set in `map_screen` `_onRouteChanged`), plus, while
+    riding, the **way ahead** (a virtual segment along `MapWind.headingDegrees`, route or not
+    — it's the road to come). Kept where it is while still clear (no hopping); else the
+    first clear one beside the way (right, then left, then the diagonals behind, then
+    ahead); else the clearest. Re-chosen only when the dot's pixel, the zoom, a line's
+    version, the label or the heading's 45° bucket changes, not on every pan frame.
+    **Credit:** `WeatherCredit` ("Open-Meteo", the OSM credit's style, tap = the
     weather sheet) left of the OSM credit while the arrow is on or the layout has TEMP/WIND,
     except while the radar's credit already names Open-Meteo (snow data in use). Tests:
     `map_wind_test` (the colour scale — exact stops, monotonic; the provider: off = no
     weather asked, north up whatever the heading, colours, mph; the credit's rule),
-    `live_track_marker_test` (rendered: the arrow on the upwind side, its length, the speed
-    beyond, nothing downwind), `headwindPart` in `wind_test` — mutation-checked; the switch
+    `wind_spot_test` (no lines → right of the way; on a road → beside it; a turn just ahead
+    → the other side; never ahead while riding; kept while clear; the speed's room counts;
+    the clearest in a tangle), `live_track_marker_test` (rendered with a real track and
+    route: into a headwind and with a tailwind beside the road, pointing the wind's way, the
+    speed further out; east–west road → below it), `headwindPart` in `wind_test` —
+    mutation-checked (choice ignoring the lines, the old upwind place); the switch
     in `settings_screen_test`, the setting in `app_settings_test`, GUI `wind_test` (layers
     menu → the dot's arrow points west in a 25 km/h easterly while the tile arrows turn with
-    the rider; red into it, green with it, neutral across; one request; the credit; off
+    the rider; red into it, green with it, neutral across; riding east it's south of the dot,
+    after turning north — the track now south — east; one request; the credit; off
     again).
   * **Heights from a terrain model instead of the GPS — tried, not adopted (2026-12).**
     Copernicus GLO-30 (free licence, attribution; on AWS as 1° COGs, `copernicus-dem-30m`,

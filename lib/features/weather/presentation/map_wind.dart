@@ -36,5 +36,6 @@ final mapWindProvider = Provider.autoDispose<MapWind?>((ref) {
       neutral: Colors.white,
     ).toARGB32(),
     label: '${speedInUnits(kmh, units).round()} ${units.speedLabel}',
+    headingDegrees: heading,
   );
 });

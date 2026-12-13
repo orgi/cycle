@@ -149,6 +149,9 @@ void main() {
 
     final windTile = find.byKey(const Key('windTile'));
     final arrow = find.byKey(const Key('windArrow'));
+    // A ride, so the track is drawn (the arrow at the dot keeps off it).
+    await tester.tap(find.byKey(const Key('rideTimeTile')));
+    await tester.pumpAndSettle();
     await ride(7, 6);
     for (
       var i = 0;
@@ -206,6 +209,9 @@ void main() {
     );
     expect(dot.wind!.colorArgb, kHeadwindColor.toARGB32());
     expect(dot.wind!.towardDegrees, 270);
+    // Beside the way, right of it (south), not on the road ahead (east) —
+    // where it went on the wind's side.
+    expect(dot.windSpot, 180);
     // Pointing down: at the rider (± a degree of GPS bearing).
     expect(
       math.cos(tester.widget<WindArrow>(arrow).degrees * math.pi / 180),
@@ -249,6 +255,8 @@ void main() {
 
     neutral(tester.widget<WindArrow>(arrow).color, kCalmWindColor.a);
     neutral(Color(dot.wind!.colorArgb), 1);
+    // South of the dot is the track now: right of the new way instead.
+    expect(dot.windSpot, 90);
 
     // Off again from the layers menu: no arrow at the dot.
     await tester.tap(find.byKey(const Key('mapLayersMenu')));

@@ -8,6 +8,14 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-13
+
+### Fixed
+- The wind arrow at your position no longer covers the route ahead (into a headwind) or the
+  track behind (with a tailwind). It now sits beside the dot, at a place clear of the
+  recorded track, the followed route and the way you're riding, preferring your right. It
+  points wherever the wind blows and stays put while that place stays clear.
+
 ## [0.26.0] - 2026-12-13
 
 ### Changed
@@ -1010,7 +1018,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.26.1...HEAD
+[0.26.1]: https://github.com/orgi/cycle/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/orgi/cycle/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/orgi/cycle/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/orgi/cycle/compare/v0.23.0...v0.24.0
