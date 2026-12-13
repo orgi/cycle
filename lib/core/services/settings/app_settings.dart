@@ -77,6 +77,7 @@ class AppSettings {
     this.radarOverlay = false,
     this.radarSnow = true,
     this.windArrow = false,
+    this.rideWeather = false,
     this.legacyBikeSettings,
   });
 
@@ -161,6 +162,11 @@ class AppSettings {
   /// default.
   final bool windArrow;
 
+  /// Whether every finished ride gets its weather — temperature, wind, rain —
+  /// from Open-Meteo, past rides too (`RideWeatherController`). Sends the
+  /// ride's places (~2 km grid) and times, so off by default.
+  final bool rideWeather;
+
   /// [continueRideWithinMinutes] as a duration, or null when off.
   Duration? get continueRideWindow => continueRideWithinMinutes > 0
       ? Duration(minutes: continueRideWithinMinutes)
@@ -191,6 +197,7 @@ class AppSettings {
     bool? radarOverlay,
     bool? radarSnow,
     bool? windArrow,
+    bool? rideWeather,
   }) =>
       AppSettings(
         units: units ?? this.units,
@@ -215,6 +222,7 @@ class AppSettings {
         radarOverlay: radarOverlay ?? this.radarOverlay,
         radarSnow: radarSnow ?? this.radarSnow,
         windArrow: windArrow ?? this.windArrow,
+        rideWeather: rideWeather ?? this.rideWeather,
         legacyBikeSettings: legacyBikeSettings,
       );
 
@@ -235,6 +243,7 @@ class AppSettings {
         'radar_overlay': radarOverlay,
         'radar_snow': radarSnow,
         'wind_arrow': windArrow,
+        'ride_weather': rideWeather,
         ...?legacyBikeSettings?.toJson(),
       };
 
@@ -260,6 +269,7 @@ class AppSettings {
         radarOverlay: json['radar_overlay'] as bool? ?? false,
         radarSnow: json['radar_snow'] as bool? ?? true,
         windArrow: json['wind_arrow'] as bool? ?? false,
+        rideWeather: json['ride_weather'] as bool? ?? false,
         legacyBikeSettings: _legacyBikeKeys.any(json.containsKey)
             ? BikeSettings.fromJson(json)
             : null,
@@ -294,6 +304,7 @@ class AppSettings {
       other.radarOverlay == radarOverlay &&
       other.radarSnow == radarSnow &&
       other.windArrow == windArrow &&
+      other.rideWeather == rideWeather &&
       other.legacyBikeSettings == legacyBikeSettings;
 
   @override
@@ -314,5 +325,6 @@ class AppSettings {
       radarOverlay,
       radarSnow,
       windArrow,
+      rideWeather,
       legacyBikeSettings);
 }

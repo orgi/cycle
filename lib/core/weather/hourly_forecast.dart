@@ -12,6 +12,7 @@ class WeatherAt {
     required this.windFromDegrees,
     this.probabilityPercent,
     this.weatherCode,
+    this.gustKmh,
   });
 
   /// Air temperature 2 m above ground.
@@ -35,6 +36,9 @@ class WeatherAt {
 
   /// Where the wind comes from, degrees clockwise from north.
   final double windFromDegrees;
+
+  /// The strongest gust in that hour; null where it wasn't asked for.
+  final double? gustKmh;
 
   /// Snow rather than rain: the model's snowfall, or a snow code.
   bool get snowy =>
@@ -67,7 +71,9 @@ class HourlyForecast {
     required this.weatherCode,
     required this.windKmh,
     required this.windFromDegrees,
-  }) : assert(
+    List<double?>? gustKmh,
+  }) : gustKmh = gustKmh ?? List.filled(times.length, null),
+       assert(
          [
            temperatureC.length,
            precipitationMm.length,
@@ -76,6 +82,7 @@ class HourlyForecast {
            weatherCode.length,
            windKmh.length,
            windFromDegrees.length,
+           gustKmh?.length ?? times.length,
          ].every((n) => n == times.length),
        );
 
@@ -90,6 +97,10 @@ class HourlyForecast {
   final List<int?> weatherCode;
   final List<double?> windKmh;
   final List<double?> windFromDegrees;
+
+  /// The strongest gust of the hour ending at each entry (all null when not
+  /// asked for).
+  final List<double?> gustKmh;
 
   /// The first and last moment [at] can read.
   DateTime? get start => times.length < 2 ? null : times.first;
@@ -138,6 +149,7 @@ class HourlyForecast {
       weatherCode: weatherCode[hour],
       windKmh: wa + (wb - wa) * t,
       windFromDegrees: from,
+      gustKmh: gustKmh[hour],
     );
   }
 }

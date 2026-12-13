@@ -11,6 +11,7 @@ import 'package:mapsforge_flutter_rendertheme/renderinstruction.dart';
 
 import '../../../core/utils/geo.dart';
 import '../../weather/domain/map_wind.dart';
+import 'map_wind_arrow_painter.dart';
 import 'wind_spot.dart';
 
 /// The ride being recorded, drawn as a line with direction chevrons — **append
@@ -305,7 +306,7 @@ class LivePositionMarker extends Marker<Object> {
   static const double _windHead = 9;
   static const double _windHalfHead = 6.5;
   static const double _windShaft = 3;
-  static const _windEdge = ui.Color(0xB3000000);
+  static const _windEdge = kMapWindArrowEdge;
 
   @override
   Future<void> changeZoomlevel(int zoomlevel, PixelProjection projection) async {}
@@ -407,43 +408,16 @@ class LivePositionMarker extends Marker<Object> {
 
     // The arrow, centred on its place, pointing where the wind blows (north
     // up, y down).
-    final a = w.towardDegrees * math.pi / 180;
-    final along = ui.Offset(math.sin(a), -math.cos(a));
-    final centre = ui.Offset(x + sx, y + sy);
-    final tip = centre + along * (WindSpot.arrowLength / 2);
-    final tail = centre - along * (WindSpot.arrowLength / 2);
-    final base = tip - along * _windHead;
-    final side = ui.Offset(-along.dy, along.dx) * _windHalfHead;
-    final head = ui.Path()
-      ..moveTo(tip.dx, tip.dy)
-      ..lineTo((base + side).dx, (base + side).dy)
-      ..lineTo((base - side).dx, (base - side).dy)
-      ..close();
-    // A dark edge first, so it reads over light and dark map styles alike.
-    final edge = ui.Paint()
-      ..color = _windEdge
-      ..style = ui.PaintingStyle.stroke
-      ..strokeCap = ui.StrokeCap.round
-      ..strokeJoin = ui.StrokeJoin.round
-      ..isAntiAlias = true;
-    canvas
-      ..drawLine(tail, base, edge..strokeWidth = _windShaft + 3)
-      ..drawPath(head, edge..strokeWidth = 3)
-      ..drawLine(
-        tail,
-        base,
-        ui.Paint()
-          ..color = color
-          ..strokeWidth = _windShaft
-          ..strokeCap = ui.StrokeCap.round
-          ..isAntiAlias = true,
-      )
-      ..drawPath(
-        head,
-        ui.Paint()
-          ..color = color
-          ..isAntiAlias = true,
-      );
+    paintMapWindArrow(
+      canvas,
+      ui.Offset(x + sx, y + sy),
+      w.towardDegrees,
+      color,
+      length: WindSpot.arrowLength,
+      head: _windHead,
+      halfHead: _windHalfHead,
+      shaft: _windShaft,
+    );
     final topLeft = ui.Offset(
         x + lx - label.maxIntrinsicWidth / 2, y + ly - label.height / 2);
     canvas

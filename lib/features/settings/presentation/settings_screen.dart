@@ -15,6 +15,7 @@ import '../../radar/presentation/radar_credit.dart';
 import '../../weather/presentation/weather_info_sheet.dart';
 import '../../tracks/application/track_providers.dart';
 import '../../tracks/application/track_repair.dart';
+import '../../weather/application/ride_weather_providers.dart';
 import '../application/bike_profile_providers.dart';
 import '../application/settings_providers.dart';
 import 'bike_settings_screen.dart';
@@ -266,6 +267,7 @@ class SettingsScreen extends ConsumerWidget {
           ],
           const Divider(),
           const SettingsHeader('Data'),
+          const _RideWeatherSwitch(),
           ListTile(
             key: const Key('syncTile'),
             leading: const Icon(Icons.sync),
@@ -363,8 +365,9 @@ class SettingsScreen extends ConsumerWidget {
             leading: Icon(Icons.thermostat),
             title: Text('Weather data by Open-Meteo.com'),
             subtitle: Text(
-              'For the TEMP tile and the snow on the rain radar. Licensed '
-              'under CC BY 4.0.',
+              'For the weather tiles, the wind arrow, the snow on the rain '
+              "radar, the weather along a route and each ride's weather. "
+              'Licensed under CC BY 4.0.',
             ),
             trailing: Icon(Icons.open_in_new),
             onTap: openOpenMeteo,
@@ -612,5 +615,42 @@ Future<void> _pickRideMapStyle(BuildContext context, WidgetRef ref) async {
   );
   if (picked != null) {
     await ref.read(settingsProvider.notifier).setRideMapStyle(picked.$1);
+  }
+}
+
+/// "Weather for rides", with how far the past rides have got.
+class _RideWeatherSwitch extends ConsumerWidget {
+  const _RideWeatherSwitch();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final on = ref.watch(settingsProvider.select((s) => s.rideWeather));
+    final status = on ? ref.watch(rideWeatherControllerProvider) : null;
+    final waiting = status?.waiting;
+    final String? progress = status == null
+        ? null
+        : status.failing
+            ? 'Waiting for a connection'
+            : waiting == null
+                ? null
+                : waiting == 0
+                    ? 'Every ride has its weather'
+                    : '$waiting ride${waiting == 1 ? '' : 's'} still to get '
+                        'their weather (while Radl is open)';
+    return SwitchListTile(
+      key: const Key('rideWeatherSwitch'),
+      secondary: const Icon(Icons.cloud_outlined),
+      title: const Text('Weather for rides'),
+      subtitle: Text(
+        'Temperature, wind and rain of every ride, past ones too, from '
+        "Open-Meteo — with wind arrows on the ride's map. Sends each ride's "
+        'places (~2 km) and times.'
+        '${progress == null ? '' : '\n$progress'}',
+        key: const Key('rideWeatherSubtitle'),
+      ),
+      isThreeLine: true,
+      value: on,
+      onChanged: ref.read(settingsProvider.notifier).setRideWeather,
+    );
   }
 }

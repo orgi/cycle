@@ -522,8 +522,10 @@ When installing the app using adb, NEVER uninstall the existing app to avoid dat
   drops, resuming from its `.part` file only on retry).
 * **Rain radar** (0.18.0): EUMETNET's **OPERA** European composite (CC BY 4.0, no account,
   no key), not DWD and not RainViewer — see the milestone entry for why and how.
-* **Weather (TEMP tile 0.19.0, radar snow 0.20.0, along the route 0.21.0):** **Open-Meteo**'s forecast API (no key, data CC BY 4.0,
-  in Germany DWD's ICON-D2). Its free tier is **non-commercial only** ("apps that do not
+* **Weather (TEMP tile 0.19.0, radar snow 0.20.0, along the route 0.21.0, per ride 0.27.0):** **Open-Meteo**'s forecast API (no key, data CC BY 4.0,
+  in Germany DWD's ICON-D2) — for a ride older than 60 days its **Historical Forecast API**
+  (`historical-forecast-api.open-meteo.com`, the same models' archived hours, 2021 → the last
+  few hours). Its free tier is **non-commercial only** ("apps that do not
   have subscriptions or advertising"; donations allowed) — it fits the store decision below
   and must be revisited together with it (paid plan, or DWD data via Bright Sky).
 
@@ -623,7 +625,9 @@ Store-readiness work so far: Komoot upload removed (unofficial API), iOS volume 
 without `MANAGE_EXTERNAL_STORAGE`, privacy policy (it must name what leaves the phone: the radar's
 512 km tiles from EUMETNET, the TEMP/WIND tiles' and the dot's wind arrow's ~2 km position + height to Open-Meteo, the radar
 snow's grid-cell centres (≥ 0.05°, where the radar sees rain in the area shown) to Open-Meteo, the
-followed route's points every 5 km (~2 km grid) with their heights to Open-Meteo for the WEATHER tile).
+followed route's points every 5 km (~2 km grid) with their heights to Open-Meteo for the WEATHER tile,
+and with "Weather for rides" on every ride's places every 10 km (~2 km grid) with heights and its
+hours — past rides too — to Open-Meteo).
 **Licence: GPL-3.0-or-later** (`LICENSE` is the verbatim FSF text, so GitHub detects it; keep
 it that way) **plus one GPL §7 additional permission in `NOTICE.md`**: app-store
 distribution (the App Store's terms add restrictions the GPL forbids; allowed as long as the
@@ -1766,6 +1770,72 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     speed colours in `home_overlay_test`, incl. 320 px screens), GUI (`home_layout_test`: AVG/MAX
     added, a 20 % hill then flat — GRADE 20 then 0, the profile in 18 km/h's colour;
     `wind_test`: TEMP/WIND beside WIND, same request, same arrow). Not yet seen on a phone.
+
+* **Weather for rides** (0.27.0; `lib/core/weather/ride_weather.dart` pure + unit-tested,
+  `features/weather/application/ride_weather_providers.dart`, `tracks/presentation/widgets/
+  ride_weather_card.dart` + `ride_wind_marker.dart`). Asked for by the rider (wind and
+  temperature "recorded in the statistics", wind arrows along the track) — and the input the
+  planned power estimate needs. Opt-in: `AppSettings.rideWeather` (Settings → Data), off by
+  default, since it sends where and when every ride was.
+  * **Fetched after the ride, not sampled live**: works whatever tiles were on, for past rides
+    too, and gives the models' hourly values instead of the "current" ones. One request per ride:
+    `rideWeatherPlaces` = start, every 10 km, end (an end within 2.5 km of the last place takes
+    its spot; ≤ 12, a longer ride spreads them), as `WeatherPoint`s (0.02°, height to 10 m;
+    duplicate cells asked once); `rideWeatherHours` = the whole hours around the points' times
+    (`start_hour`/`end_hour`). 7 hourly variables (`OpenMeteoClient.pastVariables`, incl.
+    `wind_gusts_10m`, "preceding hour max" like precipitation → `WeatherAt.gustKmh` reads the
+    hour's entry). Rides that ended < 60 days ago (`RideWeatherController.recentFor`) go to the
+    forecast API (it surely has the last hours), older ones to the Historical Forecast API
+    (checked live 2026-12: both answer several places in one request and cover 2021 → this
+    morning). On the A33's ~840 rides (median 9 km) that's ~2700 places in all.
+  * **Stored raw, derived at display**: table `ride_weathers` (schema **v7**, `RideWeatherRow`,
+    `trackId` PK + FK cascade, `rideEndedAt`, `fetchedAt`, `data` = `RideWeather.toJson` or
+    null = "Open-Meteo has nothing"). **Not synced** (derived; each phone fetches its own) and
+    dropped by `purgeTrack`. `tracksNeedingWeather` = finished, live, unpurged rides with no row
+    or a row whose `rideEndedAt` differs from the ride's `endedAt` — so a **continued** ride is
+    fetched again, while "Recalculate ride distances" / "Clean GPS spikes" (no new hours) are
+    not. The summary (`RideWeatherSummary.of`: temperature min/avg/max over the ride's time,
+    wind mean + vector direction, max gust, rain = the hour's mm × time ridden in it, the share
+    of moving time with the wind against/across/behind/calm per `windSideOf` and the mean
+    `headwindPart`), the map arrows (`rideWindArrows`) and the picked point's weather all come
+    from `RideWeather.at(metres, time)`: blended between the two places around (wind as a
+    vector). The direction of travel per point (`rideHeadings`) is the live `TravelHeading`'s
+    rule (bearing from 25 m back within 30 s, only at ≥ 2 m/s).
+  * **When (`RideWeatherController`, listened from `main()` 20 s after launch):** only with the
+    setting on, the app in the foreground and **no ride recording**; newest ride first, woken by
+    every change to `tracks` (a stop, a continuation, sync, import); one request at a time, 3 s
+    apart, ≤ 600 places an hour (budgeted per place, like the radar snow — Open-Meteo doesn't
+    say how a multi-place request counts), 2 min after a failure; an HTTP 400
+    (`WeatherUnavailable.rejected`) stores "nothing" so the ride isn't asked again. Pacing is
+    `rideWeatherPacingProvider` (tests shorten it). Settings shows the count still waiting.
+  * **UI:** Stats tab: `RideWeatherCard` (or why there's none: off / on its way / no data);
+    Map tab: `RideWindArrowsMarker` — 16 px arrows (`paintMapWindArrow`, shared with the dot's
+    arrow) every ~70 screen px at whole multiples of a distance that halves per zoom step (so
+    zooming keeps every arrow), north up, `windColor` of the wind along the way there (white
+    across/standing), **12 px right of the way the rider went** (`offsetPx`; at the point where
+    they stood, on the track) — on the line they hid the speed colours, and on an out-and-back
+    the two ways' arrows (red one way, green the other) sat on top of each other;
+    `RideWindLegend` (coloured dots, not arrows — an arrow in the key would read as a
+    direction: "Wind ● against ● behind · Open-Meteo", CC BY next to the data) and a
+    `rideMapWind` button (in-memory) to hide them; the picked point's line adds
+    "· 11 °C · wind 20 km/h E". Ride details stay metric like the rest of that screen.
+  * Tests: unit (`ride_weather_test` — places, hours, JSON, blending, summary shares/rain/
+    temperature, arrows nesting, the request and a real two-place answer
+    `test/fixtures/open_meteo/past_two_points.json`, 400 vs 429/502; `ride_weather_controller_
+    test` — newest first, recent vs archive, off/background/recording, a ride stopped later,
+    offline retry, refused, no points, the budget, a continuation, purge/cascade;
+    `ride_wind_marker_test` — rendered: west-pointing, red out, green back, right of the way,
+    nesting on zoom; mutation-checked),
+    widget (`ride_weather_card_test`, the switch in `settings_screen_test`), GUI
+    `integration_test/ride_weather_test.dart` (switched on in Settings → the June ride from the
+    archive with its 0.02° places and heights; a ride recorded east then west → the forecast API
+    right after the stop; its Stats, its map's arrows/legend/button, the picked point's
+    weather). Widget tests that show `TrackDetailScreen` must stub `rideWeatherProvider` (a
+    drift `watch` inside `testWidgets` hangs). Seen on the emulator with the real API (a ride
+    over Monaco out and back: the card, the arrows either side of the track); not yet on a
+    phone. **An emulator ride along one exact latitude draws no track** on the ride map (the
+    start/finish dots and the wind arrows do; weather on or off) — give scripted `geo fix`
+    rides a metre or two of wander.
 
 ## Known gotchas
 

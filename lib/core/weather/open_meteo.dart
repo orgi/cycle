@@ -86,8 +86,12 @@ class CurrentWeather {
 /// No weather now: no connection, the server failing, or an answer that
 /// can't be read. Worth trying again later.
 class WeatherUnavailable implements Exception {
-  const WeatherUnavailable(this.reason);
+  const WeatherUnavailable(this.reason, {this.rejected = false});
   final String reason;
+
+  /// Open-Meteo refused the request itself (HTTP 400: e.g. a date it has no
+  /// data for) — asking again won't help, unlike a lost connection.
+  final bool rejected;
 
   @override
   String toString() => 'WeatherUnavailable: $reason';
@@ -97,16 +101,24 @@ class WeatherUnavailable implements Exception {
 /// CC BY 4.0 — see https://open-meteo.com/en/terms). Germany gets DWD's
 /// ICON-D2 at 15-minute steps.
 class OpenMeteoClient {
-  OpenMeteoClient({http.Client? client, Uri? base})
+  OpenMeteoClient({http.Client? client, Uri? base, Uri? pastBase})
     : _client = client ?? http.Client(),
-      _base = base ?? defaultBase;
+      _base = base ?? defaultBase,
+      _pastBase = pastBase ?? defaultPastBase;
 
   static final Uri defaultBase = Uri.parse(
     'https://api.open-meteo.com/v1/forecast',
   );
 
+  /// The Historical Forecast API: the same models' archived hours, from 2021
+  /// up to the last few hours (checked 2026-12) — for a ride's weather.
+  static final Uri defaultPastBase = Uri.parse(
+    'https://historical-forecast-api.open-meteo.com/v1/forecast',
+  );
+
   final http.Client _client;
   final Uri _base;
+  final Uri _pastBase;
 
   static const _timeout = Duration(seconds: 15);
 
@@ -193,6 +205,64 @@ class OpenMeteoClient {
     );
   }
 
+  /// The request for the hourly weather at [points] from [fromHour] to
+  /// [toHour] (whole UTC hours, both included) — one request, a list answer
+  /// in order. With the points' heights only if every point has one.
+  ///
+  /// [recent] (the last weeks; the forecast API keeps 92 days) asks the
+  /// forecast API, which surely has the last hours; older ones go to the
+  /// Historical Forecast API.
+  Uri pastUri(
+    List<WeatherPoint> points, {
+    required DateTime fromHour,
+    required DateTime toHour,
+    bool recent = false,
+  }) {
+    final heights = points.every((p) => p.elevationMeters != null);
+    String hour(DateTime t) {
+      final u = t.toUtc();
+      String two(int v) => v.toString().padLeft(2, '0');
+      return '${u.year}-${two(u.month)}-${two(u.day)}T${two(u.hour)}:00';
+    }
+
+    return (recent ? _base : _pastBase).replace(
+      queryParameters: {
+        'latitude': points.map((p) => p.latitude.toStringAsFixed(2)).join(','),
+        'longitude':
+            points.map((p) => p.longitude.toStringAsFixed(2)).join(','),
+        if (heights)
+          'elevation':
+              points.map((p) => p.elevationMeters!.round().toString()).join(','),
+        'hourly': pastVariables,
+        'start_hour': hour(fromHour),
+        'end_hour': hour(toHour),
+        'timeformat': 'unixtime',
+        'timezone': 'GMT',
+      },
+    );
+  }
+
+  /// 7 variables (more than 10 would count as more than one call).
+  static const pastVariables =
+      'temperature_2m,precipitation,snowfall,weather_code,wind_speed_10m,'
+      'wind_direction_10m,wind_gusts_10m';
+
+  /// The hourly weather at [points] between two whole hours, in the same
+  /// order. Throws [WeatherUnavailable] when there's no usable answer.
+  Future<List<HourlyForecast>> pastHourly(
+    List<WeatherPoint> points, {
+    required DateTime fromHour,
+    required DateTime toHour,
+    bool recent = false,
+  }) async {
+    if (points.isEmpty) return const [];
+    return parseHourlyForecasts(
+      await _get(pastUri(points,
+          fromHour: fromHour, toHour: toHour, recent: recent)),
+      points.length,
+    );
+  }
+
   /// The answer's body, read as UTF-8 whatever the headers say ("°C").
   Future<String> _get(Uri uri) async {
     final http.Response response;
@@ -208,7 +278,10 @@ class OpenMeteoClient {
       throw WeatherUnavailable('no connection (${e.message})');
     }
     if (response.statusCode != 200) {
-      throw WeatherUnavailable('HTTP ${response.statusCode}');
+      throw WeatherUnavailable(
+        'HTTP ${response.statusCode}',
+        rejected: response.statusCode == 400,
+      );
     }
     return utf8.decode(response.bodyBytes, allowMalformed: true);
   }
@@ -288,6 +361,7 @@ HourlyForecast _hourlyOf(Map<String, dynamic> entry) {
     ('precipitation', 'mm'),
     ('snowfall', 'cm'),
     ('wind_speed_10m', 'km/h'),
+    ('wind_gusts_10m', 'km/h'),
   ]) {
     final got = units?[name];
     if (got != null && got != unit) {
@@ -319,6 +393,7 @@ HourlyForecast _hourlyOf(Map<String, dynamic> entry) {
     weatherCode: ints('weather_code'),
     windKmh: doubles('wind_speed_10m'),
     windFromDegrees: doubles('wind_direction_10m'),
+    gustKmh: doubles('wind_gusts_10m'),
   );
 }
 

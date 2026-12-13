@@ -58,6 +58,9 @@ class SettingsController extends Notifier<AppSettings> {
   Future<void> setWindArrow(bool enabled) =>
       update(state.copyWith(windArrow: enabled));
 
+  Future<void> setRideWeather(bool enabled) =>
+      update(state.copyWith(rideWeather: enabled));
+
   Future<void> setRetentionDays(int days) =>
       update(state.copyWith(retentionDays: days.clamp(1, 365)));
 

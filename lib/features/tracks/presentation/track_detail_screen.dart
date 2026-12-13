@@ -7,15 +7,19 @@ import '../../../core/metrics/elevation.dart';
 import '../../../core/metrics/ride_profile.dart';
 import '../../../core/services/apple_health_service.dart';
 import '../../../core/utils/format.dart';
+import '../../../core/weather/ride_weather.dart';
+import '../../../core/weather/wind.dart';
 import '../../dashboard/application/ride_providers.dart';
 import '../../dashboard/presentation/widgets/metric_tile.dart';
 import '../../health/application/apple_health_providers.dart';
 import '../../settings/application/bike_profile_providers.dart';
 import '../../settings/presentation/widgets/bike_profile_picker.dart';
+import '../../weather/application/ride_weather_providers.dart';
 import '../application/track_providers.dart';
 import '../application/track_repair.dart';
 import 'widgets/ride_elevation_chart.dart';
 import 'widgets/ride_map.dart';
+import 'widgets/ride_weather_card.dart';
 import 'widgets/track_segments.dart';
 
 class TrackDetailScreen extends ConsumerWidget {
@@ -27,6 +31,7 @@ class TrackDetailScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final trackAsync = ref.watch(trackProvider(trackId));
     final pointsAsync = ref.watch(trackPointsProvider(trackId));
+    final weather = ref.watch(rideWeatherProvider(trackId)).value?.weather;
 
     return DefaultTabController(
       length: 2,
@@ -93,7 +98,7 @@ class TrackDetailScreen extends ConsumerWidget {
                       ? loading
                       : points.length < 2
                           ? const Center(child: Text('No track recorded'))
-                          : _MapTab(points: points),
+                          : _MapTab(points: points, weather: weather),
                 ),
               ],
             );
@@ -338,6 +343,8 @@ class _StatsTab extends StatelessWidget {
           ),
           const SizedBox(height: 8),
         ],
+        if (points.length >= 2)
+          RideWeatherCard(trackId: track.id, points: points),
       ],
     );
   }
@@ -368,9 +375,10 @@ class _StatsTab extends StatelessWidget {
 /// shows on both, with its distance, height, speed and time. Without heights
 /// the map has the tab to itself.
 class _MapTab extends StatefulWidget {
-  const _MapTab({required this.points});
+  const _MapTab({required this.points, this.weather});
 
   final List<TrackPoint> points;
+  final RideWeather? weather;
 
   @override
   State<_MapTab> createState() => _MapTabState();
@@ -420,6 +428,7 @@ class _MapTabState extends State<_MapTab> {
           ? null
           : (latitude: _profile.latitudes[i], longitude: _profile.longitudes[i]),
       onMapTap: _onMapTap,
+      weather: widget.weather,
     );
     final range = _profile.altitudeRange;
     if (range == null) return map;
@@ -464,14 +473,20 @@ class _MapTabState extends State<_MapTab> {
   double _climb() => rideClimbMeters(widget.points
       .map((p) => (altitude: p.altitude, speedMps: p.speedMps)));
 
-  /// "12.40 km · 456 m · 23 km/h · 08:42" for point [i].
+  /// "12.40 km · 456 m · 23 km/h · 08:42" for point [i], and with the
+  /// ride's weather "· 12 °C · wind 15 km/h W".
   String _pointInfo(int i) {
     final p = widget.points[i];
+    final w = widget.weather?.at(_profile.distances[i], p.time);
     return [
       '${formatDistanceKm(_profile.distances[i] / 1000)} km',
       if (p.altitude != null) '${p.altitude!.round()} m',
       if (p.speedMps != null) '${(p.speedMps! * 3.6).round()} km/h',
       formatClock(p.time),
+      if (w != null) ...[
+        '${w.temperatureC.round()} °C',
+        'wind ${w.windKmh.round()} km/h ${compassName(w.windFromDegrees)}',
+      ],
     ].join(' · ');
   }
 }

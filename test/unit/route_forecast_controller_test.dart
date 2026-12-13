@@ -70,6 +70,24 @@ class FakeForecasts implements OpenMeteoClient {
 
   @override
   Uri currentUri(WeatherPoint point) => throw UnimplementedError();
+
+  @override
+  Uri pastUri(
+    List<WeatherPoint> points, {
+    required DateTime fromHour,
+    required DateTime toHour,
+    bool recent = false,
+  }) =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<HourlyForecast>> pastHourly(
+    List<WeatherPoint> points, {
+    required DateTime fromHour,
+    required DateTime toHour,
+    bool recent = false,
+  }) =>
+      throw UnimplementedError();
 }
 
 class _Foreground extends AppForeground {

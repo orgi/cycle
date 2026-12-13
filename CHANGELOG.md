@@ -8,6 +8,32 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-14
+
+### Added
+- Weather for your rides (Settings → Data → "Weather for rides", off by default). Once a ride
+  ends, Radl fetches the temperature, wind and rain during it from Open-Meteo. Past rides
+  get theirs too, newest first, a few at a time while the app is open and you're not
+  recording. Settings shows how many rides are still waiting.
+- A Weather section on a ride's Stats tab:
+  - low, high and average temperature;
+  - average wind with its direction and the strongest gust;
+  - how much of the time the wind was against you, across or behind you, and how strong
+    it was against you (or pushing) on average;
+  - how much rain or snow fell while you rode.
+- Wind arrows along the track on a ride's map. They point where the wind blew at the moment
+  you were there, coloured like the WIND tile: red against you, green behind, white across.
+  They sit just to the right of the way you rode, so they don't cover the track, and on a
+  road ridden out and back each way's arrows have their own side. A key explains the
+  colours, and a button hides the arrows. A point picked on the map or
+  the elevation profile also shows its temperature and wind.
+
+### Privacy
+- With "Weather for rides" on, Radl sends Open-Meteo a few places along each ride (about one
+  every 10 km, snapped to a ~2 km grid, with the height to 10 m) and the ride's hours, past
+  rides included. Nothing is sent while the setting is off. The weather stays on the phone
+  and isn't synced: each phone fetches its own.
+
 ## [0.26.1] - 2026-12-13
 
 ### Fixed
@@ -1018,7 +1044,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.26.1...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/orgi/cycle/compare/v0.26.1...v0.27.0
 [0.26.1]: https://github.com/orgi/cycle/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/orgi/cycle/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/orgi/cycle/compare/v0.24.0...v0.25.0

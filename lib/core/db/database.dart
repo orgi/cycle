@@ -117,6 +117,27 @@ class SavedRoutes extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// The weather during a ride (schema v7): Open-Meteo's hourly values at a
+/// few places along it, fetched after the ride (`RideWeatherController`).
+/// Derived data, so **not synced** — every phone fetches its own — and
+/// dropped with the ride's points.
+@DataClassName('RideWeatherRow')
+class RideWeathers extends Table {
+  IntColumn get trackId =>
+      integer().references(Tracks, #id, onDelete: KeyAction.cascade)();
+
+  /// The ride's end when it was fetched: a continued ride ends later and is
+  /// fetched again.
+  DateTimeColumn get rideEndedAt => dateTime()();
+  DateTimeColumn get fetchedAt => dateTime()();
+
+  /// `RideWeather.toJson`, or null: Open-Meteo has nothing for this ride.
+  TextColumn get data => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {trackId};
+}
+
 /// A saved route without its GPX: what the list and sync need, without
 /// loading every route's GPX (often several hundred KB each).
 class SavedRouteInfo {
@@ -141,15 +162,21 @@ class SavedRouteInfo {
   final bool hasGpx;
 }
 
-@DriftDatabase(
-    tables: [Tracks, TrackPoints, SyncRemoteFiles, SyncMeta, SavedRoutes])
+@DriftDatabase(tables: [
+  Tracks,
+  TrackPoints,
+  SyncRemoteFiles,
+  SyncMeta,
+  SavedRoutes,
+  RideWeathers,
+])
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _open());
 
   @override
   int get schemaVersion => kSchemaVersion;
 
-  static const kSchemaVersion = 6;
+  static const kSchemaVersion = 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -183,6 +210,9 @@ class AppDatabase extends _$AppDatabase {
           }
           if (from < 6) {
             await _createTableIfMissing(m, savedRoutes);
+          }
+          if (from < 7) {
+            await _createTableIfMissing(m, rideWeathers);
           }
         },
         beforeOpen: (_) async {
@@ -523,6 +553,7 @@ class AppDatabase extends _$AppDatabase {
         return;
       }
       await (delete(trackPoints)..where((p) => p.trackId.equals(id))).go();
+      await (delete(rideWeathers)..where((w) => w.trackId.equals(id))).go();
       await (update(tracks)..where((o) => o.id.equals(id))).write(
         TracksCompanion(
           pointsPurged: const Value(true),
@@ -547,6 +578,59 @@ class AppDatabase extends _$AppDatabase {
     }
     return expired.length;
   }
+
+  // --- Ride weather ----------------------------------------------------------
+
+  /// Finished, live rides with points whose weather is missing or was
+  /// fetched before the ride was continued — newest first.
+  Future<List<Track>> tracksNeedingWeather({int limit = 1}) {
+    final q = select(tracks).join([
+      leftOuterJoin(
+          rideWeathers, rideWeathers.trackId.equalsExp(tracks.id)),
+    ])
+      ..where(_needsWeather)
+      ..orderBy([OrderingTerm.desc(tracks.startedAt)])
+      ..limit(limit);
+    return q.map((r) => r.readTable(tracks)).get();
+  }
+
+  /// How many rides [tracksNeedingWeather] would list.
+  Future<int> countTracksNeedingWeather() async {
+    final count = tracks.id.count();
+    final q = selectOnly(tracks).join([
+      leftOuterJoin(
+          rideWeathers, rideWeathers.trackId.equalsExp(tracks.id)),
+    ])
+      ..addColumns([count])
+      ..where(_needsWeather);
+    return (await q.getSingle()).read(count) ?? 0;
+  }
+
+  Expression<bool> get _needsWeather =>
+      tracks.endedAt.isNotNull() &
+      tracks.deletedAt.isNull() &
+      tracks.pointsPurged.equals(false) &
+      (rideWeathers.trackId.isNull() |
+          rideWeathers.rideEndedAt.equalsExp(tracks.endedAt).not());
+
+  /// Stores a ride's weather ([data] null: none to be had) for the ride as
+  /// it ended at [rideEndedAt].
+  Future<void> saveRideWeather(
+    int trackId, {
+    required DateTime rideEndedAt,
+    required String? data,
+  }) =>
+      into(rideWeathers).insertOnConflictUpdate(RideWeathersCompanion.insert(
+        trackId: Value(trackId),
+        rideEndedAt: rideEndedAt,
+        fetchedAt: now(),
+        data: Value(data),
+      ));
+
+  /// A ride's stored weather row, live.
+  Stream<RideWeatherRow?> watchRideWeather(int trackId) =>
+      (select(rideWeathers)..where((w) => w.trackId.equals(trackId)))
+          .watchSingleOrNull();
 
   /// Deletes specific track points (used to clean GPS spike outliers).
   Future<void> deletePoints(List<int> ids) async {

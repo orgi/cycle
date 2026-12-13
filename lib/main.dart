@@ -14,6 +14,7 @@ import 'features/routing/application/follow_route_providers.dart';
 import 'features/sensors/application/sensor_power_gate.dart';
 import 'features/settings/application/hardware_button_providers.dart';
 import 'features/sync/application/sync_providers.dart';
+import 'features/weather/application/ride_weather_providers.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -59,6 +60,13 @@ void main() {
   // Apple Health gets the ride stopped last once it can't be continued any
   // more — also if that window ended while the app was closed.
   container.read(stoppedRideSettlerProvider);
+
+  // Weather for finished rides (when switched on): a little after launch, so
+  // it never competes with GPS/map startup; listened here so it keeps going
+  // whichever screen is open.
+  Timer(const Duration(seconds: 20), () {
+    container.listen(rideWeatherControllerProvider, (_, _) {});
+  });
 
   // Komoot and Strava upload were removed; delete logins older versions saved.
   unawaited(forgetRemovedLogins());

@@ -10,6 +10,8 @@ import 'package:cycle/features/tracks/application/track_providers.dart';
 import 'package:cycle/features/tracks/presentation/track_detail_screen.dart';
 import 'package:cycle/features/tracks/presentation/tracks_screen.dart';
 import 'package:cycle/features/tracks/presentation/widgets/ride_map.dart';
+import 'package:cycle/features/settings/application/settings_providers.dart';
+import 'package:cycle/features/weather/application/ride_weather_providers.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
@@ -110,6 +112,9 @@ void main() {
           appDatabaseProvider.overrideWithValue(db),
           trackProvider(id).overrideWith((ref) => track),
           trackPointsProvider(id).overrideWith((ref) => points),
+          rideWeatherProvider(id)
+              .overrideWith((ref) => Stream.value(RideWeatherEntry.missing)),
+          settingsStoreProvider.overrideWithValue(FakeSettingsStore()),
           // The real offline map can't load in a host widget test; error fast
           // so RideMap shows its placeholder instead of spawning an isolate.
           rideMapProvider.overrideWith((ref) async =>
@@ -245,6 +250,9 @@ void main() {
               .overrideWithValue(FakeBikeProfilesStore(seeded)),
           rideMapProvider.overrideWith((ref) async =>
               throw StateError('no offline map in widget test')),
+          rideWeatherProvider(id)
+              .overrideWith((ref) => Stream.value(RideWeatherEntry.missing)),
+          settingsStoreProvider.overrideWithValue(FakeSettingsStore()),
         ],
         child: MaterialApp(home: TrackDetailScreen(trackId: id)),
       ),

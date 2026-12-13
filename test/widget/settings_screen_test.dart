@@ -10,6 +10,7 @@ import 'package:cycle/features/places/application/ride_places_providers.dart';
 import 'package:cycle/features/settings/application/bike_profile_providers.dart';
 import 'package:cycle/features/settings/application/settings_providers.dart';
 import 'package:cycle/features/settings/presentation/settings_screen.dart';
+import 'package:cycle/features/weather/application/ride_weather_providers.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -211,6 +212,39 @@ void main() {
     await tester.tap(wind);
     await tester.pumpAndSettle();
     expect((await store.load()).windArrow, isTrue);
+  });
+
+  testWidgets('weather for rides: off by default, says what is sent and how '
+      'far the past rides have got', (tester) async {
+    final store = FakeSettingsStore();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsStoreProvider.overrideWithValue(store),
+          bikeProfilesStoreProvider.overrideWithValue(FakeBikeProfilesStore()),
+          rideWeatherControllerProvider.overrideWith(_TwelveWaiting.new),
+        ],
+        child: const MaterialApp(home: SettingsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final tile = find.byKey(const Key('rideWeatherSwitch'));
+    await tester.scrollUntilVisible(tile, 200);
+    expect(tester.widget<SwitchListTile>(tile).value, isFalse);
+    expect(
+        find.descendant(
+            of: tile, matching: find.textContaining("Sends each ride's places")),
+        findsOneWidget);
+    expect(find.textContaining('still to get'), findsNothing);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect((await store.load()).rideWeather, isTrue);
+    expect(
+        find.descendant(
+            of: tile,
+            matching: find.textContaining(
+                '12 rides still to get their weather (while Radl is open)')),
+        findsOneWidget);
   });
 
   testWidgets('About shows the app name Radl and the version', (tester) async {
@@ -529,4 +563,9 @@ class _FakeHealth implements AppleHealthService {
 
   @override
   Future<void> saveRide(HealthRide ride) async {}
+}
+
+class _TwelveWaiting extends RideWeatherController {
+  @override
+  RideWeatherStatus build() => const RideWeatherStatus(waiting: 12);
 }
