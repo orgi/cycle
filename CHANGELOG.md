@@ -8,6 +8,17 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-14
+
+### Added
+- Wheel sets: a bike can have several sets of wheels (e.g. summer wheels and winter wheels
+  with spikes), each with its own tyres, wheel circumference and extra weight. Bike
+  settings → Wheel sets; switch with one tap there or from the bike chip on the map. While
+  a set is on, the power estimate uses its tyres and weight and a speed sensor its wheel
+  size. Every switch is logged with its date (correctable, like a chain swap), so each ride
+  keeps the wheels it was ridden on — its power estimate too, after the wheels are changed
+  back — and each set shows how far it has been ridden. Wheel sets sync with the bikes.
+
 ## [0.30.0] - 2026-12-14
 
 ### Added
@@ -1119,7 +1130,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/orgi/cycle/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/orgi/cycle/compare/v0.29.1...v0.30.0
 [0.29.1]: https://github.com/orgi/cycle/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/orgi/cycle/compare/v0.28.0...v0.29.0

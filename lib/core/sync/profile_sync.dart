@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../models/bike_profile.dart';
 import '../models/bike_settings.dart';
 import '../models/chain_log.dart';
+import '../models/wheel_log.dart';
 import '../sensors/sensor_catalog.dart';
 import '../services/bike_profiles/bike_profiles_state.dart';
 import 'sync_clock.dart';
@@ -10,7 +11,8 @@ import 'sync_clock.dart';
 /// The synced part of the bike profiles: names/colours, each bike's sensor
 /// choice (by sensor name) and its settings (wheel size, auto-pause,
 /// auto-start), each with its own clock; deletions; merge aliases; the
-/// [sensors] catalog; and the bikes' [chains] with their waxing log. The
+/// [sensors] catalog; the bikes' [chains] with their waxing log, and their
+/// [wheels] (wheel sets and when each was put on). The
 /// active profile and this phone's sensor *ids* stay local.
 class ProfilesDoc {
   const ProfilesDoc({
@@ -19,6 +21,7 @@ class ProfilesDoc {
     this.aliases = const {},
     this.sensors = SensorCatalog.empty,
     this.chains = ChainLog.empty,
+    this.wheels = WheelLog.empty,
   });
 
   final Map<String, BikeProfile> profiles;
@@ -33,15 +36,21 @@ class ProfilesDoc {
   /// through [aliases] like a ride's.
   final ChainLog chains;
 
+  /// Every bike's wheel sets and their switches; a set names its bike by id,
+  /// read through [aliases] like a chain's.
+  final WheelLog wheels;
+
   factory ProfilesDoc.of(BikeProfilesState s,
           [SensorCatalog sensors = SensorCatalog.empty,
-          ChainLog chains = ChainLog.empty]) =>
+          ChainLog chains = ChainLog.empty,
+          WheelLog wheels = WheelLog.empty]) =>
       ProfilesDoc(
         profiles: {for (final p in s.profiles) p.id: p},
         deleted: s.deleted,
         aliases: s.aliases,
         sensors: sensors,
         chains: chains,
+        wheels: wheels,
       );
 
   /// Newest edit wins per profile; a deletion wins over edits older than it.
@@ -105,6 +114,7 @@ class ProfilesDoc {
       aliases: aliases,
       sensors: SensorCatalog.merge(a.sensors, b.sensors),
       chains: ChainLog.merge(a.chains, b.chains),
+      wheels: WheelLog.merge(a.wheels, b.wheels),
     );
   }
 
@@ -238,6 +248,7 @@ class ProfilesDoc {
       for (final id in (aliases.keys.toList()..sort())) '$id>${aliases[id]}',
       sensors.signature,
       chains.signature,
+      wheels.signature,
     ]);
   }
 
@@ -261,6 +272,7 @@ class ProfilesDoc {
         // nothing is lost, every phone merges all the files.
         if (chains.chains.isNotEmpty || chains.events.isNotEmpty)
           'chains': chains.toJson(),
+        if (!wheels.isEmpty) 'wheels': wheels.toJson(),
         'deleted': deleted,
         'aliases': aliases,
       }));
@@ -288,6 +300,7 @@ class ProfilesDoc {
       },
       sensors: SensorCatalog.fromJson(j['sensors'] as List?),
       chains: ChainLog.fromJson(j['chains']),
+      wheels: WheelLog.fromJson(j['wheels']),
       deleted: {
         for (final e in ((j['deleted'] as Map?) ?? const {}).entries)
           e.key as String: e.value as String,

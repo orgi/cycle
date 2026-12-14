@@ -2,11 +2,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/metrics/wheel_sets.dart';
 import '../../../core/models/bike_settings.dart';
 import '../../../core/models/home_layout.dart';
+import '../../../core/sync/profile_sync.dart';
 import '../../chains/presentation/chains_screen.dart';
 import '../../map/application/home_layout_providers.dart';
 import '../../power/presentation/power_dialogs.dart';
+import '../../wheels/application/wheel_providers.dart';
+import '../../wheels/presentation/wheels_screen.dart';
 import '../application/bike_profile_providers.dart';
 import '../application/settings_providers.dart';
 import 'widgets/bike_color_dot.dart';
@@ -51,6 +55,11 @@ class BikeSettingsScreen extends ConsumerWidget {
     final notifier = ref.read(bikeProfilesProvider.notifier);
     final units = ref.watch(settingsProvider.select((s) => s.units));
     Future<void> save(BikeSettings next) => notifier.setSettings(bike.id, next);
+    // The wheel set on the bike: where it has its own tyres or wheel size,
+    // those rows show them and open the wheel sets.
+    final wheels = wheelSetOnBike(ref.watch(wheelLogProvider), bike.id,
+        resolveBike: (id) => ProfilesDoc.resolve(bikes.aliases, id));
+    void openWheels() => context.push('/bike-profiles/${bike.id}/wheels');
 
     return Scaffold(
       appBar: AppBar(
@@ -83,16 +92,26 @@ class BikeSettingsScreen extends ConsumerWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => showBikeSensorPicker(context, ref, bike),
           ),
-          ListTile(
-            key: const Key('wheelCircumferenceTile'),
-            title: const Text('Wheel circumference'),
-            subtitle: Text(
-              '${(settings.wheelCircumferenceMeters * 1000).round()} mm '
-              '— used for BLE speed sensors',
+          if (wheels?.circumferenceMeters case final m?)
+            ListTile(
+              key: const Key('wheelCircumferenceTile'),
+              title: const Text('Wheel circumference'),
+              subtitle: Text('${(m * 1000).round()} mm — ${wheels!.name} are '
+                  'on the bike'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: openWheels,
+            )
+          else
+            ListTile(
+              key: const Key('wheelCircumferenceTile'),
+              title: const Text('Wheel circumference'),
+              subtitle: Text(
+                '${(settings.wheelCircumferenceMeters * 1000).round()} mm '
+                '— used for BLE speed sensors',
+              ),
+              trailing: const Icon(Icons.edit_outlined),
+              onTap: () => _editWheel(context, settings, save),
             ),
-            trailing: const Icon(Icons.edit_outlined),
-            onTap: () => _editWheel(context, settings, save),
-          ),
           const SettingsHeader('Riding'),
           SwitchListTile(
             key: const Key('autoPauseSwitch'),
@@ -172,26 +191,40 @@ class BikeSettingsScreen extends ConsumerWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => pickBikeKind(context, settings, save),
           ),
-          ListTile(
-            key: const Key('bikeTyreTile'),
-            title: const Text('Tyres'),
-            subtitle: Text(settings.tyre == null
-                ? 'Typical for a ${settings.kind.label.toLowerCase()}'
-                : '${settings.tyre!.label} — '
-                    '${settings.tyre!.description}'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => pickBikeTyre(context, settings, save),
-          ),
+          if (wheels?.tyre case final t?)
+            ListTile(
+              key: const Key('bikeTyreTile'),
+              title: const Text('Tyres'),
+              subtitle: Text('${t.label} — ${wheels!.name} are on the bike'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: openWheels,
+            )
+          else
+            ListTile(
+              key: const Key('bikeTyreTile'),
+              title: const Text('Tyres'),
+              subtitle: Text(settings.tyre == null
+                  ? 'Typical for a ${settings.kind.label.toLowerCase()}'
+                  : '${settings.tyre!.label} — '
+                      '${settings.tyre!.description}'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => pickBikeTyre(context, settings, save),
+            ),
           ListTile(
             key: const Key('bikeWeightTile'),
             title: const Text('Weight'),
             subtitle: Text(
                 '${formatWeight(settings.effectiveWeightKg, units)}'
                 '${settings.weightKg == null ? ' (typical)' : ''}'
-                ' — with bags, bottles and lock'),
+                ' — with bags, bottles and lock'
+                '${wheels == null || wheels.extraWeightKg == 0 ? '' : ' · '
+                    '${formatExtraWeight(wheels.extraWeightKg, units)} with '
+                    '${wheels.name}'}'),
             trailing: const Icon(Icons.edit_outlined),
             onTap: () => editBikeWeight(context, units, settings, save),
           ),
+          const SettingsHeader('Wheels'),
+          WheelSetsTile(key: const Key('bikeWheelsTile'), bikeId: bike.id),
           const SettingsHeader('Chain'),
           ChainsTile(key: const Key('bikeChainsTile'), bikeId: bike.id),
         ],

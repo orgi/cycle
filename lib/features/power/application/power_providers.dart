@@ -5,10 +5,10 @@ import '../../../core/models/ride_metrics.dart';
 import '../../../core/weather/wind.dart';
 import '../../dashboard/application/ride_providers.dart';
 import '../../routing/application/follow_route_providers.dart';
-import '../../settings/application/bike_profile_providers.dart';
 import '../../settings/application/settings_providers.dart';
 import '../../weather/application/weather_providers.dart';
 import '../../weather/application/wind_providers.dart';
+import '../../wheels/application/wheel_providers.dart';
 
 /// The clock the live estimate stamps its samples with (tests replace it).
 final powerClockProvider = Provider<DateTime Function()>((_) => DateTime.now);
@@ -18,7 +18,8 @@ final powerClockProvider = Provider<DateTime Function()>((_) => DateTime.now);
 /// with it: the gradient shown (a followed route's, else the GPS's while
 /// recording, else flat), the wind along the way at the rider's height (the
 /// WIND tile's weather and direction of travel), the air's density, the
-/// rider's and the active bike's weight and kind. Alive while the POWER
+/// rider's weight and the active bike's kind, weight and tyres with the
+/// wheel set on it (`activeBikeSetupProvider`). Alive while the POWER
 /// tile or its sheet watches it; keeps the weather, the heading and the
 /// route's gradient alive meanwhile (the same weather request as TEMP/WIND).
 final livePowerProvider =
@@ -41,7 +42,7 @@ class LivePowerController extends Notifier<PowerEstimate?> {
   void _add(RideMetrics m) {
     final weather = ref.read(currentWeatherProvider).current;
     final heading = ref.read(travelHeadingProvider);
-    final bike = ref.read(activeBikeSettingsProvider);
+    final bike = ref.read(activeBikeSetupProvider);
     final rider = ref.read(settingsProvider).riderWeightKg;
     final grade = ref.read(routeGradeProvider) ?? m.gradePercent;
     final kmh = weather?.windKmh, from = weather?.windFromDegrees;
@@ -49,7 +50,7 @@ class LivePowerController extends Notifier<PowerEstimate?> {
       ref.read(powerClockProvider)(),
       PowerInputs(
         speedMps: m.currentSpeedMps,
-        massKg: rider + bike.effectiveWeightKg,
+        massKg: rider + bike.bikeWeightKg,
         cdaM2: bike.cdaM2,
         crr: bike.crr,
         gradePercent: grade?.toDouble(),

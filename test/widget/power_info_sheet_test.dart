@@ -3,8 +3,10 @@ import 'package:cycle/core/models/bike_kind.dart';
 import 'package:cycle/core/models/bike_profile.dart';
 import 'package:cycle/core/models/bike_settings.dart';
 import 'package:cycle/core/models/bike_tyre.dart';
+import 'package:cycle/core/models/wheel_log.dart';
 import 'package:cycle/core/sensors/sensor_service.dart';
 import 'package:cycle/core/services/bike_profiles/bike_profiles_state.dart';
+import 'package:cycle/core/services/bike_profiles/wheel_log_store.dart';
 import 'package:cycle/core/services/settings/app_settings.dart';
 import 'package:cycle/features/power/application/power_providers.dart';
 import 'package:cycle/features/power/presentation/power_info_sheet.dart';
@@ -13,6 +15,7 @@ import 'package:cycle/features/sensors/application/sensor_providers.dart';
 import 'package:cycle/features/settings/application/bike_profile_providers.dart';
 import 'package:cycle/features/settings/application/settings_providers.dart';
 import 'package:cycle/features/weather/application/weather_providers.dart';
+import 'package:cycle/features/wheels/application/wheel_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -61,6 +64,7 @@ void main() {
     int? routeGrade,
     SensorSnapshot snapshot = const SensorSnapshot(),
     BikeSettings? bike,
+    WheelLog wheels = WheelLog.empty,
   }) async {
     settings = FakeSettingsStore(app);
     await tester.pumpWidget(const SizedBox());
@@ -72,6 +76,7 @@ void main() {
         routeGradeProvider.overrideWith((ref) => routeGrade),
         sensorSnapshotProvider.overrideWith((ref) => Stream.value(snapshot)),
         settingsStoreProvider.overrideWithValue(settings),
+        wheelLogStoreProvider.overrideWithValue(MemoryWheelLogStore(wheels)),
         bikeProfilesStoreProvider.overrideWithValue(FakeBikeProfilesStore(
             BikeProfilesState(profiles: [
           BikeProfile(id: 'b', name: 'Bike', colorArgb: 1, settings: bike),
@@ -111,6 +116,27 @@ void main() {
         findsOneWidget);
     expect(find.textContaining('rolling resistance 0.0055'), findsOneWidget);
     expect(find.byKey(const Key('powerMetered')), findsNothing);
+  });
+
+  testWidgets('the wheel set on the bike: its name, tyres and weight',
+      (tester) async {
+    await show(tester, _riding(),
+        bike: const BikeSettings(
+            kind: BikeKind.gravel, weightKg: 10, tyre: BikeTyre.gravel),
+        wheels: WheelLog.empty
+            .putSet(const WheelSet(
+                id: 'w',
+                bikeId: 'b',
+                name: 'Winter wheels',
+                tyre: BikeTyre.studded,
+                extraWeightKg: 1,
+                clock: '1@w'))
+            .putEvent(WheelEvent(
+                id: 'e', setId: 'w', at: DateTime(2026, 12, 1), clock: '1@w')));
+    expect(
+        find.text('Bike: Gravel bike, Winter wheels (spiked tyres), 11 kg'),
+        findsOneWidget);
+    expect(find.textContaining('rolling resistance 0.0130'), findsOneWidget);
   });
 
   testWidgets('the bike\'s own tyres', (tester) async {

@@ -9,12 +9,14 @@ import 'package:mapsforge_flutter/mapsforge.dart';
 import 'package:mapsforge_flutter/marker.dart';
 import 'package:mapsforge_flutter_core/model.dart';
 
+import '../../../core/metrics/wheel_sets.dart';
 import '../../../core/models/geo_sample.dart';
 import '../../../core/models/home_layout.dart';
 import '../../../core/sensors/gatt.dart';
 import '../../../core/sensors/sensor_visibility.dart';
 import '../../../core/services/bike_profiles/bike_profiles_state.dart';
 import '../../../core/services/route_import_service.dart';
+import '../../../core/sync/profile_sync.dart';
 import '../../../core/theme.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/utils/geo.dart';
@@ -48,6 +50,8 @@ import '../../settings/application/settings_providers.dart';
 import '../../settings/presentation/widgets/bike_color_dot.dart';
 import '../../settings/presentation/widgets/bike_profile_picker.dart';
 import '../../tracks/application/track_providers.dart';
+import '../../wheels/application/wheel_providers.dart';
+import '../../wheels/presentation/wheels_screen.dart';
 import '../application/home_layout_providers.dart';
 import '../application/map_providers.dart';
 import '../application/map_render_service.dart';
@@ -1037,8 +1041,24 @@ class _BikeProfileChip extends ConsumerWidget {
 
   Future<void> _pick(
       BuildContext context, WidgetRef ref, BikeProfilesState data) async {
-    final chosen = await showBikeProfilePicker(context,
-        profiles: data.profiles, currentId: data.activeId);
+    // The active bike's wheel sets, to switch wheels from here too.
+    final log = ref.read(wheelLogProvider);
+    String? resolve(String? id) => ProfilesDoc.resolve(data.aliases, id);
+    final active = data.active;
+    final chosen = await showBikeProfilePicker(
+      context,
+      profiles: data.profiles,
+      currentId: data.activeId,
+      wheelSets: active == null
+          ? const []
+          : log.setsOf(active.id, resolveBike: resolve),
+      wheelsOnId: active == null
+          ? null
+          : wheelSetOnBike(log, active.id, resolveBike: resolve)?.id,
+      onWheels: (s) {
+        if (context.mounted) putWheelsOn(context, ref, s, active!.name);
+      },
+    );
     if (chosen == null) return;
     await ref.read(recordingProvider.notifier).setBikeProfile(chosen);
   }

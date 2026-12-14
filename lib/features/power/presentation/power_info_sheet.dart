@@ -13,6 +13,7 @@ import '../../settings/application/bike_profile_providers.dart';
 import '../../settings/application/settings_providers.dart';
 import '../../weather/application/weather_providers.dart';
 import '../../weather/presentation/weather_info_sheet.dart';
+import '../../wheels/application/wheel_providers.dart';
 import '../application/power_providers.dart';
 import 'power_dialogs.dart';
 
@@ -38,7 +39,7 @@ class PowerInfoSheet extends ConsumerWidget {
         sensorSnapshotProvider.select((s) => s.value?.power?.round()));
     final settings = ref.watch(settingsProvider);
     final units = settings.units;
-    final bike = ref.watch(activeBikeSettingsProvider);
+    final bike = ref.watch(activeBikeSetupProvider);
     final bikeId = ref.watch(bikeProfilesProvider.select((b) => b.activeId));
     final onRoute = ref.watch(routeGradeProvider) != null;
     final recording = ref.watch(recordingProvider);
@@ -129,10 +130,10 @@ class PowerInfoSheet extends ConsumerWidget {
                 key: const Key('powerBike'),
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.pedal_bike),
-                title: Text('Bike: ${bike.kind.label}, '
-                    '${bike.tyre?.phrase ?? 'typical tyres'}, '
-                    '${formatWeight(bike.effectiveWeightKg, units)}'
-                    '${bike.weightKg == null ? ' (typical)' : ''}'),
+                title: Text('Bike: ${bike.settings.kind.label}, '
+                    '${bikeTyresText(bike)}, '
+                    '${formatWeight(bike.bikeWeightKg, units)}'
+                    '${bike.weightTypical ? ' (typical)' : ''}'),
                 subtitle: Text(
                     'Drag area ${bike.cdaM2.toStringAsFixed(2)} m², '
                     'rolling resistance ${bike.crr.toStringAsFixed(4)}'

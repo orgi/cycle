@@ -2,8 +2,11 @@ import 'dart:io';
 
 import 'package:cycle/core/db/database.dart';
 import 'package:cycle/core/metrics/chain_distance.dart';
+import 'package:cycle/core/metrics/wheel_sets.dart';
 import 'package:cycle/core/models/bike_profile.dart';
+import 'package:cycle/core/models/bike_tyre.dart';
 import 'package:cycle/core/models/chain_log.dart';
+import 'package:cycle/core/models/wheel_log.dart';
 import 'package:cycle/core/sensors/gatt.dart';
 import 'package:cycle/core/sensors/sensor_catalog.dart';
 import 'package:cycle/core/services/backup_service.dart';
@@ -37,6 +40,8 @@ class Phone {
       saveSensors: (c) async => sensors = c,
       loadChains: () async => chains,
       saveChains: (c) async => chains = c,
+      loadWheels: () async => wheels,
+      saveWheels: (w) async => wheels = w,
       probeTimeout: const Duration(seconds: 2),
     );
   }
@@ -47,6 +52,7 @@ class Phone {
   late final SyncService sync;
   SensorCatalog sensors = SensorCatalog.empty;
   ChainLog chains = ChainLog.empty;
+  WheelLog wheels = WheelLog.empty;
   BikeProfilesState profiles = const BikeProfilesState(
     profiles: [BikeProfile(id: 'seed', name: 'Bike 1', colorArgb: 1)],
     activeId: 'seed',
@@ -506,6 +512,54 @@ void main() {
     ], resolveBike: resolve);
     expect(stats['c1']!.totalMeters, 70000);
     expect(stats['c1']!.sinceWaxMeters, 30000);
+  });
+
+  test('wheel sets and their switches reach the other phone; edits on both '
+      'phones converge, on the merged bike', () async {
+    final a = newPhone(), b = newPhone();
+    a.profiles = const BikeProfilesState(profiles: [
+      BikeProfile(id: 'fokus', name: 'Fokus', colorArgb: 1, clock: '000000000000005@a'),
+    ], activeId: 'fokus');
+    b.profiles = const BikeProfilesState(profiles: [
+      BikeProfile(id: 'fokus2', name: 'Fokus', colorArgb: 2, clock: '000000000000004@b'),
+    ], activeId: 'fokus2');
+    a.wheels = WheelLog.empty
+        .putSet(const WheelSet(id: 'w1', bikeId: 'fokus', name: 'Winter',
+            tyre: BikeTyre.studded, extraWeightKg: 0.8,
+            clock: '000000000000006@wheel'))
+        .putEvent(WheelEvent(id: 'e1', setId: 'w1', at: DateTime(2026, 11, 20),
+            clock: '000000000000006@wheel'));
+    await a.sync.sync(config);
+    await b.sync.sync(config);
+    expect(b.wheels, a.wheels);
+
+    // Meanwhile: A gives the set its wheel size, B adds the summer wheels
+    // (on its own id for the bike) and puts them on.
+    a.wheels = a.wheels.putSet(a.wheels.sets['w1']!
+        .copyWith(circumferenceMeters: 2.15, clock: '000000000000009@wheel'));
+    b.wheels = b.wheels
+        .putSet(const WheelSet(id: 'w2', bikeId: 'fokus2', name: 'Summer',
+            clock: '000000000000008@wheel'))
+        .putEvent(WheelEvent(id: 'e2', setId: 'w2', at: DateTime(2026, 12, 1),
+            clock: '000000000000008@wheel'));
+    for (final p in [a, b, a]) {
+      await p.sync.sync(config);
+    }
+    expect(b.wheels, a.wheels);
+    expect(a.wheels.sets['w1']!.circumferenceMeters, 2.15);
+    expect(a.wheels.sets['w1']!.tyre, BikeTyre.studded);
+
+    // B's bike id is an alias now: its set and its switch count on 'fokus'.
+    String? resolve(String? id) => ProfilesDoc.resolve(a.profiles.aliases, id);
+    expect(a.wheels.setsOf('fokus', resolveBike: resolve).map((s) => s.name),
+        ['Winter', 'Summer']);
+    expect(wheelSetOnBike(a.wheels, 'fokus', resolveBike: resolve)!.name,
+        'Summer');
+    expect(
+        wheelSetAt(a.wheels, 'fokus', DateTime(2026, 11, 25),
+                resolveBike: resolve)!
+            .name,
+        'Winter');
   });
 
   group('saved routes', () {

@@ -2,6 +2,7 @@ import 'package:cycle/core/models/bike_kind.dart';
 import 'package:cycle/core/models/bike_profile.dart';
 import 'package:cycle/core/models/bike_settings.dart';
 import 'package:cycle/core/models/bike_tyre.dart';
+import 'package:cycle/core/models/wheel_log.dart';
 import 'package:cycle/core/services/bike_profiles/bike_profiles_state.dart';
 import 'package:cycle/core/sync/profile_sync.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,6 +68,52 @@ void main() {
     final doc = d([const BikeProfile(id: '1', name: 'Road', colorArgb: 7, clock: '005')],
         {'9': '004'});
     expect(ProfilesDoc.decode(doc.encode()).signature, doc.signature);
+  });
+
+  group('wheel sets', () {
+    final log = WheelLog.empty
+        .putSet(const WheelSet(
+            id: 'w1',
+            bikeId: '1',
+            name: 'Winter',
+            tyre: BikeTyre.studded,
+            clock: '005'))
+        .putEvent(
+            WheelEvent(id: 'e1', setId: 'w1', at: DateTime(2026, 12, 1), clock: '005'));
+    final bikes = [const BikeProfile(id: '1', name: 'Fokus', colorArgb: 7)];
+
+    test('travel in the profiles file and survive encode/decode', () {
+      final doc = ProfilesDoc(
+          profiles: {for (final p in bikes) p.id: p},
+          deleted: const {}, wheels: log);
+      final back = ProfilesDoc.decode(doc.encode());
+      expect(back.wheels, log);
+      expect(back.signature, doc.signature);
+    });
+
+    test('not written while there are none (an older app\'s file is the '
+        'same); a file without them merges to ours', () {
+      final none = d(bikes);
+      expect(String.fromCharCodes(none.encode()), isNot(contains('wheels')));
+      final ours = ProfilesDoc(
+          profiles: {for (final p in bikes) p.id: p},
+          deleted: const {}, wheels: log);
+      expect(ProfilesDoc.merge(none, ours).wheels, log);
+      expect(ProfilesDoc.merge(ours, none).wheels, log);
+    });
+
+    test('a new set or switch changes the signature (so it gets uploaded)',
+        () {
+      final before = ProfilesDoc(
+          profiles: {for (final p in bikes) p.id: p},
+          deleted: const {}, wheels: log);
+      final after = ProfilesDoc(
+          profiles: {for (final p in bikes) p.id: p},
+          deleted: const {},
+          wheels: log.putEvent(WheelEvent(
+              id: 'e2', setId: 'w1', at: DateTime(2026, 12, 5), clock: '006')));
+      expect(after.signature, isNot(before.signature));
+    });
   });
 
   group('bike settings (wheel, auto-pause, auto-start)', () {

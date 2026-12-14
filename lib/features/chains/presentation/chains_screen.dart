@@ -650,6 +650,17 @@ class _ChainDialogState extends State<_ChainDialog> {
 /// What the "when" dialog collects.
 typedef _When = ({DateTime at, String? wax});
 
+/// Asks when something happened (date and time, [initial] preselected, no
+/// later than now); null = cancelled. Also used by the wheel sets' log.
+Future<DateTime?> pickWhen(BuildContext context,
+    {required String title, required DateTime initial}) async {
+  final when = await showDialog<_When>(
+    context: context,
+    builder: (_) => _WhenDialog(title: title, initial: initial),
+  );
+  return when?.at;
+}
+
 /// Asks when something happened — now by default, any earlier day and
 /// time — and, for a waxing ([askWax]), with which wax: typed, or one tap on
 /// one used before ([waxes]).

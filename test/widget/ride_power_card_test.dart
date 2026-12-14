@@ -8,7 +8,9 @@ import 'package:cycle/core/models/bike_kind.dart';
 import 'package:cycle/core/models/bike_tyre.dart';
 import 'package:cycle/core/models/bike_profile.dart';
 import 'package:cycle/core/models/bike_settings.dart';
+import 'package:cycle/core/models/wheel_log.dart';
 import 'package:cycle/core/services/bike_profiles/bike_profiles_state.dart';
+import 'package:cycle/core/services/bike_profiles/wheel_log_store.dart';
 import 'package:cycle/core/services/settings/app_settings.dart';
 import 'package:cycle/core/weather/hourly_forecast.dart';
 import 'package:cycle/core/weather/ride_weather.dart';
@@ -16,6 +18,7 @@ import 'package:cycle/features/settings/application/bike_profile_providers.dart'
 import 'package:cycle/features/settings/application/settings_providers.dart';
 import 'package:cycle/features/tracks/presentation/widgets/ride_power_card.dart';
 import 'package:cycle/features/weather/application/ride_weather_providers.dart';
+import 'package:cycle/features/wheels/application/wheel_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -89,10 +92,12 @@ void main() {
     RideWeatherEntry entry = RideWeatherEntry.missing,
     BikeSettings bike = const BikeSettings(kind: BikeKind.road, weightKg: 9),
     AppSettings app = const AppSettings(),
+    WheelLog wheels = WheelLog.empty,
   }) async {
     await tester.pumpWidget(ProviderScope(
       key: UniqueKey(),
       overrides: [
+        wheelLogStoreProvider.overrideWithValue(MemoryWheelLogStore(wheels)),
         rideWeatherProvider(1).overrideWith((ref) => Stream.value(entry)),
         settingsStoreProvider.overrideWithValue(FakeSettingsStore(app)),
         bikeProfilesStoreProvider.overrideWithValue(FakeBikeProfilesStore(
@@ -185,6 +190,50 @@ void main() {
         '~${(w / 5).round() * 5} W on average while moving');
     expect(text(tester, 'ridePowerMade'),
         startsWith('You 75 kg + bike 10 kg, gravel bike, spiked tyres · '));
+  });
+
+  testWidgets('the wheels the ride was ridden on, not the ones on now',
+      (tester) async {
+    const winter = WheelSet(
+        id: 'winter',
+        bikeId: 'b',
+        name: 'Winter',
+        tyre: BikeTyre.studded,
+        extraWeightKg: 1,
+        clock: '1@w');
+    const summer = WheelSet(id: 'summer', bikeId: 'b', name: 'Summer',
+        clock: '1@w');
+    final points = ride([10000]);
+    // The ride: 12 Dec, 08:20-08:50 UTC.
+    WheelLog log(DateTime summerOn) => WheelLog.empty
+        .putSet(winter)
+        .putSet(summer)
+        .putEvent(WheelEvent(
+            id: 'e1', setId: 'winter', at: DateTime.utc(2026, 12, 1),
+            clock: '1@w'))
+        .putEvent(
+            WheelEvent(id: 'e2', setId: 'summer', at: summerOn, clock: '1@w'));
+    const gravel = BikeSettings(kind: BikeKind.gravel, weightKg: 10);
+
+    // Summer wheels back on the day after: the ride was on the spikes.
+    await pump(tester, points,
+        bike: gravel, wheels: log(DateTime.utc(2026, 12, 13)));
+    final spiked = flat(86, BikeKind.gravel, tyre: BikeTyre.studded);
+    expect(text(tester, 'ridePowerAverage'),
+        '~${(spiked / 5).round() * 5} W on average while moving');
+    expect(text(tester, 'ridePowerMade'),
+        startsWith('You 75 kg + bike 11 kg, gravel bike, Winter (spiked '
+            'tyres) · '));
+
+    // Put on during the ride (logged on the way): the ride counts as on them.
+    await pump(tester, points,
+        bike: gravel, wheels: log(DateTime.utc(2026, 12, 12, 8, 40)));
+    final plain = flat(85, BikeKind.gravel);
+    expect(text(tester, 'ridePowerAverage'),
+        '~${(plain / 5).round() * 5} W on average while moving');
+    expect(text(tester, 'ridePowerMade'),
+        startsWith('You 75 kg + bike 10 kg, gravel bike, Summer (typical '
+            'tyres) · '));
   });
 
   testWidgets('the bike\'s typical weight, in lb with imperial units',

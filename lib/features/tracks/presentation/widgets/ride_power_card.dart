@@ -3,12 +3,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/db/database.dart';
 import '../../../../core/metrics/ride_power.dart';
-import '../../../../core/models/bike_kind.dart';
-import '../../../../core/models/bike_tyre.dart';
+import '../../../../core/models/bike_setup.dart';
 import '../../../power/presentation/power_dialogs.dart';
-import '../../../settings/application/bike_profile_providers.dart';
 import '../../../settings/application/settings_providers.dart';
 import '../../../weather/application/ride_weather_providers.dart';
+import '../../../wheels/application/wheel_providers.dart';
 
 /// The ride's estimated power on its Stats tab: the average while moving,
 /// the work and food energy, what it went into, and what it was made from
@@ -38,17 +37,18 @@ class _RidePowerCardState extends ConsumerState<RidePowerCard> {
     final weather =
         ref.watch(rideWeatherProvider(widget.track.id)).value?.weather;
     final settings = ref.watch(settingsProvider);
-    final bike =
-        ref.watch(bikeSettingsLookupProvider)(widget.track.bikeProfileId);
+    // The bike as it was: with the wheels on it when the ride ended.
+    final bike = ref.watch(bikeSetupLookupProvider)(
+        widget.track.bikeProfileId,
+        at: widget.track.endedAt ?? widget.track.startedAt);
     final rider = settings.riderWeightKg;
-    final inputs =
-        (weather, rider, bike.kind, bike.tyre, bike.effectiveWeightKg);
+    final inputs = (weather, rider, bike.cdaM2, bike.crr, bike.bikeWeightKg);
     if (!identical(_points, widget.points) || inputs != _inputs) {
       _points = widget.points;
       _inputs = inputs;
       _power = ridePowerOf(
         rideSamplesOf(widget.points),
-        massKg: rider + bike.effectiveWeightKg,
+        massKg: rider + bike.bikeWeightKg,
         cdaM2: bike.cdaM2,
         crr: bike.crr,
         weather: weather,
@@ -75,10 +75,7 @@ class _RidePowerCardState extends ConsumerState<RidePowerCard> {
       meteredWatts: _metered,
       meteredMaxWatts: _meteredMax,
       riderKg: rider,
-      bikeKg: bike.effectiveWeightKg,
-      bikeWeightTypical: bike.weightKg == null,
-      kind: bike.kind,
-      tyre: bike.tyre,
+      bike: bike,
       weightText: (kg) => formatWeight(kg, settings.units),
     );
   }
@@ -90,11 +87,8 @@ class RidePowerView extends StatelessWidget {
     super.key,
     required this.power,
     required this.riderKg,
-    required this.bikeKg,
-    required this.bikeWeightTypical,
-    required this.kind,
+    required this.bike,
     required this.weightText,
-    this.tyre,
     this.meteredWatts,
     this.meteredMaxWatts,
   });
@@ -105,12 +99,9 @@ class RidePowerView extends StatelessWidget {
   final double? meteredWatts;
   final int? meteredMaxWatts;
   final double riderKg;
-  final double bikeKg;
-  final bool bikeWeightTypical;
-  final BikeKind kind;
 
-  /// The bike's tyres; null = the [kind]'s typical ones.
-  final BikeTyre? tyre;
+  /// The ride's bike with the wheels it was ridden on.
+  final BikeSetup bike;
   final String Function(double kg) weightText;
 
   @override
@@ -137,9 +128,10 @@ class RidePowerView extends StatelessWidget {
             if (sh.acceleration >= 0.005) 'speeding up ${pc(sh.acceleration)}',
           ].join(' · ')}';
     final made = [
-      'You ${weightText(riderKg)} + bike ${weightText(bikeKg)}'
-          '${bikeWeightTypical ? ' (typical)' : ''}, ${kind.label.toLowerCase()}'
-          '${tyre == null ? '' : ', ${tyre!.phrase}'}',
+      'You ${weightText(riderKg)} + bike ${weightText(bike.bikeWeightKg)}'
+          '${bike.weightTypical ? ' (typical)' : ''}, '
+          '${bike.settings.kind.label.toLowerCase()}'
+          '${bike.wheels == null && bike.tyre == null ? '' : ', ${bikeTyresText(bike)}'}',
       p.withGrade ? 'gradient from the GPS heights' : 'no heights: flat',
       p.withWind ? 'the ride\'s wind' : 'no wind (no weather for this ride)',
     ].join(' · ');

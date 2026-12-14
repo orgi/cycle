@@ -432,6 +432,11 @@ void main() {
       child: MaterialApp.router(routerConfig: router),
     ));
     await tester.pumpAndSettle();
+    // Below the wheel sets: built once scrolled to.
+    await tester.scrollUntilVisible(
+        find.byKey(const Key('bikeChainsTile')), 200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     expect(
         find.descendant(
             of: find.byKey(const Key('bikeChainsTile')),

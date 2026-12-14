@@ -22,6 +22,7 @@ import 'features/settings/presentation/settings_screen.dart';
 import 'features/tracks/presentation/tracks_screen.dart';
 import 'features/sync/presentation/sync_settings_screen.dart';
 import 'features/tracks/presentation/recently_deleted_screen.dart';
+import 'features/wheels/presentation/wheels_screen.dart';
 
 /// App-wide router. The home screen combines the map + live stats; the download
 /// manager, sensors and rides are reachable from its app bar.
@@ -62,6 +63,11 @@ final GoRouter appRouter = GoRouter(
       path: '/bike-profiles/:id',
       builder: (context, state) =>
           BikeSettingsScreen(bikeId: state.pathParameters['id']!),
+    ),
+    GoRoute(
+      path: '/bike-profiles/:id/wheels',
+      builder: (context, state) =>
+          WheelsScreen(bikeId: state.pathParameters['id']!),
     ),
     GoRoute(
       path: '/bike-profiles/:id/chains',

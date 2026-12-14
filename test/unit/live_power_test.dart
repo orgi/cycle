@@ -1,8 +1,12 @@
 import 'package:cycle/core/metrics/power_estimate.dart';
 import 'package:cycle/core/models/bike_kind.dart';
+import 'package:cycle/core/models/bike_profile.dart';
 import 'package:cycle/core/models/bike_tyre.dart';
 import 'package:cycle/core/models/bike_settings.dart';
 import 'package:cycle/core/models/ride_metrics.dart';
+import 'package:cycle/core/models/wheel_log.dart';
+import 'package:cycle/core/services/bike_profiles/bike_profiles_state.dart';
+import 'package:cycle/core/services/bike_profiles/wheel_log_store.dart';
 import 'package:cycle/core/weather/open_meteo.dart';
 import 'package:cycle/features/dashboard/application/ride_providers.dart';
 import 'package:cycle/features/power/application/power_providers.dart';
@@ -11,6 +15,7 @@ import 'package:cycle/features/settings/application/bike_profile_providers.dart'
 import 'package:cycle/features/settings/application/settings_providers.dart';
 import 'package:cycle/features/weather/application/weather_providers.dart';
 import 'package:cycle/features/weather/application/wind_providers.dart';
+import 'package:cycle/features/wheels/application/wheel_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -59,6 +64,7 @@ void main() {
     double windFrom = 90,
     double temperatureC = 15,
     int? routeGrade,
+    WheelLog wheels = WheelLog.empty,
   }) async {
     now = DateTime.utc(2026, 12, 14, 10);
     c = ProviderContainer(overrides: [
@@ -73,6 +79,11 @@ void main() {
       travelHeadingProvider.overrideWith(() => _Heading(heading)),
       routeGradeProvider.overrideWith((ref) => routeGrade),
       activeBikeSettingsProvider.overrideWith((ref) => ref.watch(_bike)),
+      bikeProfilesStoreProvider.overrideWithValue(FakeBikeProfilesStore(
+          const BikeProfilesState(profiles: [
+        BikeProfile(id: 'fokus', name: 'Fokus', colorArgb: 1),
+      ], activeId: 'fokus'))),
+      wheelLogStoreProvider.overrideWithValue(MemoryWheelLogStore(wheels)),
       settingsStoreProvider.overrideWithValue(FakeSettingsStore()),
       powerClockProvider.overrideWithValue(() => now),
     ]);
@@ -183,5 +194,43 @@ void main() {
     expect(e.watts,
         closeTo(model(kind: BikeKind.gravel, tyre: BikeTyre.studded), 0.5));
     expect(e.watts, greaterThan(model(kind: BikeKind.gravel) + 30));
+  });
+
+  test('the wheel set on the bike: its tyres and extra weight', () async {
+    final spikes = WheelSet(
+        id: 'w1',
+        bikeId: 'fokus',
+        name: 'Winter',
+        tyre: BikeTyre.studded,
+        extraWeightKg: 1.5,
+        clock: 'c1');
+    await make(
+        wheels: WheelLog.empty.putSet(spikes).putEvent(WheelEvent(
+            id: 'e1',
+            setId: 'w1',
+            at: DateTime.utc(2026, 11, 1),
+            clock: 'c1')));
+    // Loaded at launch in the app (the speed sensor's wheel size uses them).
+    c.read(activeBikeSetupProvider);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(c.read(activeBikeSetupProvider).wheels, spikes);
+    ride(8);
+    final e = c.read(livePowerProvider)!;
+    // Road bike, 10 kg, with the spiked wheels: 1.5 kg heavier.
+    expect(e.inputs.crr, BikeTyre.studded.crr);
+    expect(e.inputs.massKg, 75 + 10 + 1.5);
+    expect(e.watts,
+        closeTo(model(mass: 86.5, tyre: BikeTyre.studded), 0.5));
+
+    // Back on the bike's own wheels: its own (typical) tyres again.
+    await c.read(wheelLogProvider.notifier).removeEvent('e1');
+    expect(c.read(wheelLogProvider).liveEvents, isEmpty);
+    expect(c.read(activeBikeSetupProvider).wheels, isNull);
+    // (Riverpod hands on only the last fix of a batch: not the same as the
+    // first ride's.)
+    ride(9);
+    final back = c.read(livePowerProvider)!;
+    expect(back.inputs.crr, BikeKind.road.crr);
+    expect(back.inputs.massKg, 85);
   });
 }

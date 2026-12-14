@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/bike_kind.dart';
 import '../../../core/models/bike_settings.dart';
+import '../../../core/models/bike_setup.dart';
 import '../../../core/models/bike_tyre.dart';
 import '../../../core/services/settings/app_settings.dart';
 import '../../settings/application/settings_providers.dart';
@@ -197,4 +198,12 @@ Future<void> pickBikeTyre(
   await save(tyre == null
       ? settings.copyWith(clearTyre: true)
       : settings.copyWith(tyre: tyre));
+}
+
+/// The tyres a bike rides on, for running text: "spiked tyres", "typical
+/// tyres", or with a wheel set on it "Winter wheels (spiked tyres)".
+String bikeTyresText(BikeSetup bike) {
+  final tyres = bike.tyre?.phrase ?? 'typical tyres';
+  final wheels = bike.wheels;
+  return wheels == null ? tyres : '${wheels.name} ($tyres)';
 }

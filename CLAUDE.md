@@ -498,6 +498,9 @@ When installing the app using adb, NEVER uninstall the existing app to avoid dat
     Loaded/saved through `SyncService.loadChains/saveChains`; `ChainLogController.replaceFromSync`
     **merges** the result over the current log (an edit made during the round survives).
     A chain's `bikeId` is read through the bikes' aliases like a ride's. See "Chains" below.
+  * **Wheel sets** (0.31.0) the same way: `ProfilesDoc.wheels` (a `WheelLog`, key `wheels`,
+    only when non-empty), `SyncService.loadWheels/saveWheels`,
+    `WheelLogController.replaceFromSync` merges. See "Wheel sets" below.
   * Tests: `test/support/fake_webdav_server.dart` (real sockets, ETag/If-Match) drives
     multi-phone convergence (`sync_service_test.dart`), widget tests and the emulator GUI test
     (`integration_test/sync_test.dart`). Widget tests must set `HttpOverrides.global = null` —
@@ -1136,7 +1139,8 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     migrated with an epoch-0 clock like `_adoptLegacy`: two phones' different legacy values
     would then tie and one phone's would silently win; with the fallback each phone keeps
     what it had until the rider edits the bike. A ride with no bike (imports) or a deleted
-    one gets the active bike's. Consumers: `activeBikeSettingsProvider` (wheel →
+    one gets the active bike's. Consumers: `activeBikeSettingsProvider` (wheel, through
+    `activeBikeSetupProvider` so a wheel set's own size wins (0.31.0) →
     `sensorSettingsSyncProvider`, listened from `main()` → `SensorService.setWheelCircumference`,
     which also updates already-linked `CscCalculator`s; auto-pause → `RideController`,
     read **per fix**, so a mid-ride bike switch applies from the next one; auto-start →
@@ -1388,6 +1392,45 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     CHAIN group in `home_overlay_test`), GUI `integration_test/chains_test.dart` (add a chain
     in Settings, wax it, ride with the CHAIN tile counting along and turning red, the
     reminder on stop opens the chains and the stats, the tile opens the chains).
+
+* **Wheel sets** (0.31.0; `lib/core/models/wheel_log.dart`, `bike_setup.dart`,
+  `lib/core/metrics/wheel_sets.dart`, all pure + unit-tested; `lib/features/wheels/`). Asked
+  for to switch the Fokus between summer wheels and winter wheels with spikes. Built like the
+  chains: per bike, `WheelSet`s (name, `tyre`, `circumferenceMeters`, `extraWeightKg`; a
+  null value = the bike's own) and `WheelEvent`s ("put on at"), each one record with a clock
+  (newest wins, removal markers), in prefs (`bike.wheels`, `SharedPrefsWheelLogStore`), synced
+  inside the profiles file.
+  * **`BikeSetup`** = a bike's own `BikeSettings` + the set on it: `tyre` (set's → bike's →
+    the kind's typical), `crr`, `cdaM2` (the kind's), `bikeWeightKg` (+ the set's extra),
+    `wheelCircumferenceMeters` (set's → bike's). **Everything that uses tyres, weight or
+    wheel size reads a `BikeSetup`**: the live estimate and the speed sensor
+    `activeBikeSetupProvider` (from `activeBikeSettingsProvider` + the set on the active bike
+    now), the power sheet, the ride card `bikeSetupLookupProvider(bikeId, at:)`. **Never fold
+    the set into `activeBikeSettingsProvider`**: `saveHomeLayout` saves
+    `activeBikeSettingsProvider.copyWith(homeLayout: …)` back as the bike's settings, which
+    would write the set's values into the bike.
+  * **Which set** (`wheelSetAt`): the set of that bike put on last at or before the time, a
+    deleted set too (it keeps the time it was on, so its rides keep its tyres); none before
+    the bike's first switch = the bike's own. A ride counts by its **end**, not its start (a
+    switch logged a minute into a ride that started by itself still counts for it) — unlike
+    the chains, which count by the start. Distances (`computeWheelStats`, `wheelStatsProvider`)
+    are derived from the rides list, never stored.
+  * **UI:** `/bike-profiles/:id/wheels` (`WheelsScreen`, the bike settings' "Wheels" section):
+    sets with their values and distance, "Put on" (now, Undo snackbar — `putWheelsOn`, shared),
+    add/edit dialog (empty fields = the bike's; the first set is put on unless unticked), the
+    switches with editable dates (`pickWhen`, the chains' date/time dialog). The bike settings'
+    Tyres / Wheel circumference rows show the set's value while it has one, and open the wheel
+    sets. **Quick switch:** the home screen's bike chip sheet lists the active bike's sets
+    (`showBikeProfilePicker(wheelSets:, onWheels:)`; the ride-detail picker passes none).
+  * Tests: unit (`wheel_log_test`, `wheel_sets_test` incl. `BikeSetup`,
+    `wheel_log_controller_test` incl. the providers, a wheel set in `live_power_test`, the
+    sensor's wheel size in `hardware_button_controller_test`, `profile_sync_test`, a
+    two-phone case in `sync_service_test`; 19 mutations caught), widget
+    (`wheels_screen_test` incl. the bike settings and the chip sheet, the ride card on the
+    wheels of its end in `ride_power_card_test`, `power_info_sheet_test`), GUI
+    `integration_test/wheels_test.dart` (two sets made in the bike settings, the sensor's wheel
+    size and POWER following them, the switch from the bike chip mid-ride, the ride counted
+    for the set it ended on). Not yet seen on a phone.
 
 * **Rain radar overlay** (0.18.0; `lib/core/radar/` pure + unit-tested,
   `lib/features/radar/`). Switched on from the app bar's **layers menu** (`_MapLayersMenu`:
@@ -1898,9 +1941,10 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     0.0037, G-One RS ~0.0047, Marathon ~0.0064 / Marathon Plus ~0.0076, a non-studded
     winter tyre 0.0084) × 1.2 for real tarmac; studded tyres were never measured there, so
     theirs is a guess above the winter tyre's. Read the estimate's values through
-    `BikeSettings.crr` / `cdaM2`, never `kind.crr`. A bike's tyres apply to its **past**
-    rides too (like kind and weight): spikes put on in winter make its summer rides' power
-    estimates read higher. Per bike in `BikeSettings.kind` + `weightKg` + `tyre` (null = the
+    **`BikeSetup`** (`crr` / `cdaM2` / `bikeWeightKg`: the bike with the wheel set on it,
+    see "Wheel sets"), never `kind.crr` or the bike's own `BikeSettings`. A bike's own tyres
+    apply to all its rides without a wheel set (like kind and weight); for tyres that change
+    with the season, the rider uses wheel sets, which keep each ride's own. Per bike in `BikeSettings.kind` + `weightKg` + `tyre` (null = the
     kind's typical, `effectiveWeightKg`), so they **sync with the bike settings**; JSON
     writes `kind` only when not the fallback, `weight_kg` and `tyre` only when set. **The rider's weight is
     local** (`AppSettings.riderWeightKg`, 75 kg default, 20-250) — it's the person's, not
@@ -1911,8 +1955,8 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     gradient shown (**the followed route's first**, `routeGradeProvider`, else
     `RideMetrics.gradePercent`, which only exists while recording, else flat), the wind
     along the way (`currentWeatherProvider` + `travelHeadingProvider`, which it keeps alive
-    — the same request as TEMP/WIND, so nothing new is sent), the active bike and the
-    rider. `LivePowerEstimator` averages the parts over 5 s; the acceleration is from the
+    — the same request as TEMP/WIND, so nothing new is sent), the active bike with the
+    wheel set on it now (`activeBikeSetupProvider`) and the rider. `LivePowerEstimator` averages the parts over 5 s; the acceleration is from the
     speed ≥ 3 s back (only if 0.5-9 s old). The clock is `powerClockProvider` (the GUI test
     runs it on the fixes' own time — it sends a second's fixes every 50 ms, which on the
     wall clock read as a 2100 W sprint). `HomeTile.estPower` (id `est_power`, label POWER,
@@ -1921,8 +1965,8 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     with "−"), the inputs in words, the rider's weight (editable) and the bike (opens its
     settings), how rough it is (±20 % or more), the Open-Meteo link.
   * **Per ride** (`ridePowerOf`, `RidePowerCard` on the Stats tab before the weather):
-    interval by interval over the saved points with the **ride's** bike
-    (`bikeSettingsLookupProvider`), the gradient from its heights (`rideGrades`: centred
+    interval by interval over the saved points with the **ride's** bike and the wheel set
+    on it when the ride **ended** (`bikeSetupLookupProvider(id, at: endedAt)`), the gradient from its heights (`rideGrades`: centred
     least squares over 150 m **or at least 15 fixes** (`kRideGradeMinFixes`), of heights
     each the **median of five**; null under 60 % of the window or < 3 heights; ends filled
     from the nearest), and with "Weather for rides" its wind along the way
