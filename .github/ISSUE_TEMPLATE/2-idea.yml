@@ -1,0 +1,26 @@
+name: Idea
+description: Something Radl could do, or do better.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please look through the [open posts](https://github.com/orgi/cycle/issues) first — if the idea is already there, a 👍 or a comment shows that more riders want it.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Radl to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: When would you use it?
+      description: The ride or the situation where you miss it. This helps more than a finished design.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you manage today?
+      description: A workaround, or another app or bike computer that does it.

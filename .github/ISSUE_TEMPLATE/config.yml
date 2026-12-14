@@ -1,0 +1,3 @@
+# Every post goes through one of the three forms (problem, idea, question), so each one
+# arrives with the app version and phone where that matters.
+blank_issues_enabled: false
