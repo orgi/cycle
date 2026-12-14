@@ -13,6 +13,7 @@ import 'package:cycle/features/settings/presentation/settings_screen.dart';
 import 'package:cycle/features/weather/application/ride_weather_providers.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -309,6 +310,82 @@ void main() {
     expect(
         find.descendant(of: weather, matching: find.textContaining('CC BY 4.0')),
         findsOneWidget);
+  });
+
+  group('About links to the GitHub page', () {
+    const channel = MethodChannel('cycle/oauth');
+
+    /// Answers the native `openUrl` and records what it was asked to open.
+    List<String> catchOpenedUrls(WidgetTester tester) {
+      final opened = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,
+          (call) async {
+        if (call.method == 'openUrl') opened.add(call.arguments as String);
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null));
+      return opened;
+    }
+
+    testWidgets('"Questions, ideas, problems" opens the issues page',
+        (tester) async {
+      final opened = catchOpenedUrls(tester);
+      await pumpSettings(tester, FakeSettingsStore());
+      final tile = find.byKey(const Key('feedbackTile'));
+      await tester.scrollUntilVisible(tile, 300);
+      expect(
+          find.descendant(
+              of: tile, matching: find.text('Questions, ideas, problems')),
+          findsOneWidget);
+      expect(
+          find.descendant(
+              of: tile, matching: find.textContaining('Problem, Idea or Question')),
+          findsOneWidget);
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(opened, ['https://github.com/orgi/cycle/issues']);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('"Source code" opens the repository, named with its licence',
+        (tester) async {
+      final opened = catchOpenedUrls(tester);
+      await pumpSettings(tester, FakeSettingsStore());
+      final tile = find.byKey(const Key('sourceCodeTile'));
+      await tester.scrollUntilVisible(tile, 300);
+      expect(find.descendant(of: tile, matching: find.textContaining('GPL')),
+          findsOneWidget);
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(opened, ['https://github.com/orgi/cycle']);
+    });
+
+    testWidgets('no browser: the address is shown instead', (tester) async {
+      // What MainActivity answers when no app takes ACTION_VIEW (and iOS when
+      // UIApplication.open fails).
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,
+          (call) async => throw PlatformException(code: 'open_failed'));
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null));
+      await pumpSettings(tester, FakeSettingsStore());
+      final tile = find.byKey(const Key('feedbackTile'));
+      await tester.scrollUntilVisible(tile, 300);
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(find.text('No browser to open github.com/orgi/cycle/issues'),
+          findsOneWidget);
+    });
+
+    testWidgets('no donation link or button in the app (store rules)',
+        (tester) async {
+      await pumpSettings(tester, FakeSettingsStore());
+      await tester.scrollUntilVisible(
+          find.byKey(const Key('weatherCreditTile')), 300);
+      for (final word in ['Donat', 'Sponsor', 'Tip', 'Support Radl']) {
+        expect(find.textContaining(word), findsNothing, reason: word);
+      }
+    });
   });
 
   testWidgets(

@@ -8,6 +8,12 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+### Added
+- Settings → About links to Radl's GitHub page: "Questions, ideas, problems" opens the
+  issues page, the one place to report a problem, suggest an idea or ask a question (each
+  through its own short form), and "Source code" opens the repository. If no browser can
+  open a link, the address is shown instead.
+
 ## [0.31.0] - 2026-12-14
 
 ### Added

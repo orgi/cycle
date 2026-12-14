@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/app_version.dart';
+import '../../../core/project_links.dart';
 import '../../../core/services/apple_health_service.dart';
 import '../../../core/services/hardware_button_service.dart';
 import '../../../core/services/settings/app_settings.dart';
@@ -354,6 +355,28 @@ class SettingsScreen extends ConsumerWidget {
             title: Text('Radl'),
             subtitle: Text('Version $kAppVersion (build $kAppBuild)'),
           ),
+          ListTile(
+            key: const Key('feedbackTile'),
+            leading: const Icon(Icons.forum_outlined),
+            title: const Text('Questions, ideas, problems'),
+            subtitle: const Text(
+              "Post them on Radl's GitHub page — choose Problem, Idea or "
+              'Question. Posting needs a free GitHub account.',
+            ),
+            trailing: const Icon(Icons.open_in_new),
+            onTap: () => _openLink(context, openProjectIssues, projectIssuesUri),
+          ),
+          ListTile(
+            key: const Key('sourceCodeTile'),
+            leading: const Icon(Icons.code),
+            title: const Text('Source code'),
+            subtitle: const Text(
+              'Radl is free software under the GNU GPL 3.0 or later. Its '
+              'source code is on GitHub.',
+            ),
+            trailing: const Icon(Icons.open_in_new),
+            onTap: () => _openLink(context, openProjectRepo, projectRepoUri),
+          ),
           const ListTile(
             key: Key('osmCreditTile'),
             leading: Icon(Icons.map_outlined),
@@ -385,6 +408,19 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+
+  /// Opens a link in the browser; when nothing can open it, shows the address
+  /// so the rider can type it elsewhere.
+  Future<void> _openLink(
+    BuildContext context,
+    Future<bool> Function() open,
+    Uri uri,
+  ) async {
+    if (await open() || !context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('No browser to open ${uri.host}${uri.path}')),
     );
   }
 
