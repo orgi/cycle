@@ -31,8 +31,8 @@ void main() {
   testWidgets(
     'layers menu → rain radar is drawn over the map, and goes again',
     (tester) async {
-      // The OPERA grid, with a 64 × 48 km piece around Monaco: rain within
-      // 12 km east-west of it, nothing detected beyond.
+      // The OPERA grid, with a 64 × 48 km piece around Monaco: 5 mm/h of
+      // surface rain within 12 km east-west of it, nothing detected beyond.
       final opera = LaeaProjection(
         centerLatitude: 55,
         centerLongitude: 10,
@@ -43,7 +43,7 @@ void main() {
       final cog = buildTestCog(
         originX: mx - 32000,
         originY: my + 24000,
-        sample: (col, row) => (col - 32).abs() <= 12 ? 35 : double.nan,
+        sample: (col, row) => (col - 32).abs() <= 12 ? 5 : double.nan,
       );
       final requests = <String>[];
       final files = {

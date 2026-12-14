@@ -30,6 +30,25 @@ Uint8List radarLevelsOf(Float32List samples, {double? noData}) {
   return out;
 }
 
+/// Packs a decoded tile of OPERA's surface rain rate (mm/h): through
+/// Marshall-Palmer into the reflectivity levels the colours and the snow's
+/// conversion work in. NaN (OPERA's "undetect") and 0 are no echo; [noData]
+/// is outside the coverage.
+Uint8List radarLevelsOfRate(Float32List rates, {double? noData}) {
+  final out = Uint8List(rates.length);
+  for (var i = 0; i < rates.length; i++) {
+    final v = rates[i];
+    out[i] = v.isNaN
+        ? kRadarNoEcho
+        : v < -1000 || (noData != null && (v - noData).abs() < 0.5)
+            ? kRadarNoData
+            : v <= 0
+                ? kRadarNoEcho
+                : radarLevelOf(radarDbzOfRate(v));
+  }
+  return out;
+}
+
 /// The reflectivity a packed level stands for (levels 1…254).
 double dbzOfLevel(int level) => (level - 1) / 2 - 10;
 

@@ -22,6 +22,38 @@ void main() {
     );
   });
 
+  test('packs a surface rain rate through its reflectivity', () {
+    // OPERA RATE: mm/h, NaN where dry ("undetect"), the fill outside.
+    expect(
+      radarLevelsOfRate(
+          Float32List.fromList([double.nan, 0, -9999000, 1, 10]),
+          noData: -9999000),
+      [
+        kRadarNoEcho,
+        kRadarNoEcho,
+        kRadarNoData,
+        radarLevelOf(radarDbzOfRate(1)),
+        radarLevelOf(radarDbzOfRate(10)),
+      ],
+    );
+    expect(radarLevelsOfRate(Float32List.fromList([-9999000])),
+        [kRadarNoData]); // even undeclared
+    // Every class's rain lands in its class (0.5 dBZ steps: ~7 % in mm/h).
+    for (final (rate, _) in kRadarClasses) {
+      for (final r in [rate * 1.08, rate * 1.3]) {
+        final level = radarLevelsOfRate(Float32List.fromList([r]))[0];
+        expect(radarClassOfRate(radarRateOfDbz(dbzOfLevel(level))),
+            radarClassOfRate(r),
+            reason: '$r mm/h');
+      }
+    }
+    // 0.05 mm/h is rain the radar saw, below the lowest class: drawn as
+    // nothing, but still counted in the averaging.
+    final drizzle = radarLevelsOfRate(Float32List.fromList([0.05]))[0];
+    expect(drizzle, isNot(kRadarNoEcho));
+    expect(radarColorOfLevel(drizzle), 0);
+  });
+
   test("DWD's classes, from 0.1 mm/h, in reflectivity (Marshall-Palmer)", () {
     expect(kRadarClasses, hasLength(15));
     expect(kRadarClasses.first, (0.1, 0x33FFFF));

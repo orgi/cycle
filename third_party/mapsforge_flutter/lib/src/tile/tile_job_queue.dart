@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:mapsforge_flutter/mapsforge.dart';
 import 'package:mapsforge_flutter/src/cache/tile_cache.dart';
@@ -13,6 +14,16 @@ import 'package:mapsforge_flutter_renderer/ui.dart';
 import 'package:rxdart/rxdart.dart';
 
 import '../cache/memory_tile_cache.dart';
+
+/// A tile with nothing on it, for one outside the map's data (Radl patch 7).
+/// Its own recording each time: clones of one would share a `ui.Picture`,
+/// and disposing any of them would dispose it for all. (A recorder only
+/// records — and `endRecording` only works — once a canvas is made on it.)
+TilePicture _emptyTile() {
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder);
+  return TilePicture.fromPicture(recorder.endRecording());
+}
 
 // todo we need a method to invalidate the tileset
 class TileJobQueue {
@@ -176,7 +187,13 @@ class TileJobQueue {
           tileSet.images[tile] = picture;
           _emitTileSetBatched(tileSet);
         } else {
-          tileSet.images[tile] = await ImageHelper().createNoDataBitmap();
+          // Radl patch 7: empty, not ImageHelper's grey frame with a red
+          // "No data available" — the view's background shows instead. And
+          // emitted like a rendered tile: upstream didn't, so a view wholly
+          // outside the map was never emitted and the screen kept showing
+          // the last place's tiles, drawn as if the camera were still there.
+          tileSet.images[tile] = _emptyTile();
+          _emitTileSetBatched(tileSet);
         }
       });
 

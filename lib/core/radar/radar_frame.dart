@@ -22,7 +22,7 @@ class RadarTileKey {
   String toString() => 'RadarTileKey($level, $index)';
 }
 
-/// One radar picture (OPERA: every 5 minutes) with the tiles loaded so far,
+/// One radar picture (OPERA: every 15 minutes) with the tiles loaded so far,
 /// packed as in `radarLevelOf`. Immutable: [withTiles] makes a new frame, so
 /// widgets can tell by identity that something changed.
 class RadarFrame {
@@ -74,7 +74,7 @@ class RadarArea {
 /// Which level and which of its tiles to load for [area].
 ///
 /// The level is the coarsest whose pixels still cover at most two screen
-/// pixels — zoomed out, a 1 km pixel is smaller than a screen pixel and the
+/// pixels — zoomed out, a 2 km pixel is smaller than a screen pixel and the
 /// overviews save most of the download. If that needs more than [maxTiles]
 /// tiles, a coarser one is taken. Empty when the area is outside the image.
 ({int level, List<int> tiles}) radarTilesFor(

@@ -68,9 +68,9 @@ class SettingsScreen extends ConsumerWidget {
             secondary: const Icon(Icons.umbrella_outlined),
             title: const Text('Rain radar on the map'),
             subtitle: const Text(
-              'European radar (EUMETNET), new every 5 min while Radl is open. '
-              'Downloads only the area around you, up to ~2 MB an hour in '
-              'heavy rain.',
+              'Rain reaching the ground, from the European radars (EUMETNET), '
+              'new every 15 min while Radl is open. Downloads only the area '
+              'around you, up to ~1 MB an hour in heavy rain.',
             ),
             value: settings.radarOverlay,
             onChanged: controller.setRadarOverlay,

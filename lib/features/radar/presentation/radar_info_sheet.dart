@@ -90,9 +90,10 @@ class RadarInfoSheet extends ConsumerWidget {
             ],
             const SizedBox(height: 12),
             Text(
-              'What the European weather radars measured, new every 5 minutes '
-              'while Radl is open. Only the radar tiles of the area shown are '
-              'downloaded; your position isn\'t sent.'
+              'The rain reaching the ground, as the European weather radars '
+              'measured it: new every 15 minutes, about 12 minutes after the '
+              'time shown, while Radl is open. Only the radar tiles of the '
+              'area shown are downloaded; your position isn\'t sent.'
               '${snow ? ' Rain or snow comes from a weather model for the '
                         '~5 km grid cells where the radar sees precipitation: '
                         'only those cells\' centres are sent, every '

@@ -106,7 +106,8 @@ void main() {
     await pump(
       tester,
       RadarState(RadarStatus.ready, frame),
-      now: frameTime.add(const Duration(minutes: 6)),
+      // As old as the newest picture gets (out after 13 min, 15 min apart).
+      now: frameTime.add(const Duration(minutes: 28)),
       onOpen: (_) async => opened++,
     );
     expect(text(tester).data, 'Radar ${hhmm(frameTime)}');
@@ -125,9 +126,9 @@ void main() {
     await pump(
       tester,
       RadarState(RadarStatus.offline, frame),
-      now: frameTime.add(const Duration(minutes: 25)),
+      now: frameTime.add(const Duration(minutes: 35)),
     );
-    expect(text(tester).data, 'Radar ${hhmm(frameTime)} (25 min)');
+    expect(text(tester).data, 'Radar ${hhmm(frameTime)} (35 min)');
     expect(text(tester).style!.color, Colors.amberAccent);
   });
 
@@ -139,7 +140,7 @@ void main() {
       RadarState(RadarStatus.offline, frame),
       // The test font draws every glyph 1 em wide, so the credit alone is
       // 130 px here (a real font: about half).
-      now: frameTime.add(const Duration(minutes: 25)),
+      now: frameTime.add(const Duration(minutes: 35)),
       width: 200,
     );
     expect(cut(tester, 'radarCreditText'), isTrue);
@@ -150,7 +151,7 @@ void main() {
     await pump(
       tester,
       RadarState(RadarStatus.offline, frame),
-      now: frameTime.add(const Duration(minutes: 25)),
+      now: frameTime.add(const Duration(minutes: 35)),
       width: 400,
     );
     expect(cut(tester, 'radarCreditText'), isFalse);
@@ -206,7 +207,7 @@ void main() {
       await pump(
         tester,
         RadarState(RadarStatus.offline, frame),
-        now: frameTime.add(const Duration(minutes: 25)),
+        now: frameTime.add(const Duration(minutes: 35)),
         width: width,
         precip: withData,
       );

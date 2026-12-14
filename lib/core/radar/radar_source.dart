@@ -29,15 +29,28 @@ abstract class RadarSource {
   Future<Uint8List> tile(DateTime time, CloudGeoTiff image, RadarTileKey key);
 }
 
-/// OPERA, EUMETNET's European radar composite: one picture every 5 minutes
-/// (1 km, maximum reflectivity "DBZH"), published as a cloud-optimised GeoTIFF
-/// about 4 minutes after the observation time and kept for 24 hours. Free,
-/// no account (CC BY 4.0).
+/// OPERA, EUMETNET's European radar composite: its surface rain rate
+/// ("RATE", mm/h on a 2 km grid), one picture every 15 minutes, published
+/// as a cloud-optimised GeoTIFF about 12 minutes after the observation time
+/// and kept for 24 hours. Free, no account (CC BY 4.0).
+///
+/// **Not the maximum reflectivity ("DBZH")**, which Radl drew until 0.29.0:
+/// every 5 minutes and out after 4, but the strongest echo anywhere in the
+/// air above a place — in winter that's precipitation aloft that never
+/// reaches the ground (and the melting layer's bright band). On 14 Dec 2026
+/// it showed rain over all of Munich while DWD's radar, and RATE, had it dry
+/// 15-20 km away; RATE's extent matched DWD's town by town.
+///
+/// RATE ("OPERA NIMBUS instantaneous rain rate composite") is the composite's
+/// reflectivity read with Marshall-Palmer — its metadata says `zr_a` 200,
+/// `zr_b` 1.6, the relation the colour classes and the snow conversion use —
+/// so packing it back into reflectivity levels ([radarLevelsOfRate]) gives
+/// the reflectivity it was made from, to the levels' 0.5 dBZ.
 ///
 /// The file name follows from the clock, so no listing call is needed. A
-/// whole file is ~4 MB; only its header (first 16 KB) and the 512 × 512 km
-/// tiles around the rider are downloaded, with HTTP range requests — a few
-/// to ~200 KB per picture, depending on how much rain there is.
+/// whole file is ~2 MB; only its header (first 16 KB) and the 512 × 512
+/// pixel tiles around the rider are downloaded, with HTTP range requests —
+/// a few to ~200 KB per picture, depending on how much rain there is.
 class OperaRadarSource implements RadarSource {
   OperaRadarSource({http.Client? client, Uri? base})
       : _client = client ?? http.Client(),
@@ -55,13 +68,13 @@ class OperaRadarSource implements RadarSource {
   final Uri _base;
 
   /// The file of the frame observed at [time] (UTC), e.g.
-  /// `2026/12/09/OPERA/COMP/OPERA@20261209T2035@0@DBZH.tiff`.
+  /// `2026/12/14/OPERA/COMP/OPERA@20261214T0515@0@RATE.tiff`.
   static String pathOf(DateTime time) {
     final t = time.toUtc();
     String two(int v) => v.toString().padLeft(2, '0');
     final day = '${t.year}/${two(t.month)}/${two(t.day)}';
     final stamp = '${t.year}${two(t.month)}${two(t.day)}T${two(t.hour)}${two(t.minute)}';
-    return '$day/OPERA/COMP/OPERA@$stamp@0@DBZH.tiff';
+    return '$day/OPERA/COMP/OPERA@$stamp@0@RATE.tiff';
   }
 
   Uri uriOf(DateTime time) => _base.resolve(pathOf(time));
@@ -95,7 +108,7 @@ class OperaRadarSource implements RadarSource {
       throw const RadarUnreachable('tile missing');
     }
     final samples = decodeCogTile(image, level, bytes);
-    return radarLevelsOf(samples, noData: image.noData);
+    return radarLevelsOfRate(samples, noData: image.noData);
   }
 
   /// [length] bytes of [uri] from [start]; null if the file doesn't exist.
@@ -133,15 +146,23 @@ class OperaRadarSource implements RadarSource {
   }
 }
 
+/// How often OPERA's surface rain rate comes.
+const Duration kRadarInterval = Duration(minutes: 15);
+
 /// The observation times of the newest frames that may exist at [now],
-/// newest first: OPERA's 5-minute slots, starting [latency] back (a frame
-/// takes ~4 minutes to appear).
+/// newest first: OPERA's 15-minute slots ([kRadarInterval]), starting
+/// [latency] back (a frame takes ~12 minutes to appear; one asked for a bit
+/// early is just not there yet, and the one before is taken).
 List<DateTime> radarCandidateTimes(
   DateTime now, {
-  int count = 6,
-  Duration latency = const Duration(minutes: 3),
+  int count = 4,
+  Duration latency = const Duration(minutes: 10),
 }) {
+  final step = kRadarInterval.inMinutes;
   final t = now.toUtc().subtract(latency);
-  final slot = DateTime.utc(t.year, t.month, t.day, t.hour, t.minute - t.minute % 5);
-  return [for (var i = 0; i < count; i++) slot.subtract(Duration(minutes: 5 * i))];
+  final slot =
+      DateTime.utc(t.year, t.month, t.day, t.hour, t.minute - t.minute % step);
+  return [
+    for (var i = 0; i < count; i++) slot.subtract(kRadarInterval * i),
+  ];
 }

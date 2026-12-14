@@ -126,9 +126,9 @@ const int kRadarMarkSnow = 1, kRadarMarkDrop = 2;
 ///
 /// Like the DWD app's map: flat class colours ([kRadarClasses]) with sharp
 /// edges, over a rain field smoothed across a few km, so the bands follow
-/// broad curves rather than the radar's 1 km pixels. The radar pixels'
+/// broad curves rather than the radar's 2 km pixels. The radar pixels'
 /// rain rates (mm/h; no echo is 0) are averaged with a binomial kernel
-/// [_smoothRadius] pixels each way (σ ≈ 1.4 radar pixels), over covered
+/// [_smoothRadius] pixels each way (σ = 1 radar pixel, 2 km), over covered
 /// pixels only — so rain neither fades towards the coverage's edge nor
 /// spills into a tile that isn't loaded — and a cubic B-spline over the
 /// 4 × 4 radar pixels around a picture pixel gives a curve with no kink at
@@ -143,7 +143,10 @@ const int kRadarMarkSnow = 1, kRadarMarkDrop = 2;
 /// (squares); 0.19.1 blended the four around in dBZ with a colour gradient
 /// ("smoothed but chunky" — the outlines bent at every pixel's edge — and
 /// blurred); classes over a Catmull-Rom field still showed every 1 km
-/// pixel's blob. The rider chose this from renders beside the DWD app.
+/// pixel's blob. The rider chose this from renders beside the DWD app — on
+/// 1 km DBZH with 4 pixels each way (σ 1.4 km); on 2 km RATE (0.29.1) the
+/// same 4 pixels blurred the bands to blobs and averaged their cores away,
+/// so it's 2 each way, about as many km as before.
 ///
 /// Snow ([RadarRasterJob.precip]): radar sees snow brighter than rain for
 /// the same water, so where it snows the rate is read as snowfall
@@ -237,8 +240,8 @@ RadarRaster rasterizeRadar(RadarRasterJob job) {
     }
   }
 
-  // Averaged across, then down: the binomial kernel 1 8 28 56 70 56 28 8 1
-  // (four passes of 1 2 1), which leaves nothing of a pattern alternating
+  // Averaged across, then down: the binomial kernel 1 4 6 4 1 (two passes
+  // of 1 2 1), which leaves nothing of a pattern alternating
   // pixel by pixel. Over covered pixels only: their weights are summed
   // alongside, and the value is the ratio.
   var sum2 = Float32List(n), weight2 = Float32List(n);
@@ -246,23 +249,19 @@ RadarRaster rasterizeRadar(RadarRasterJob job) {
     (1, ww, wh, ww),
     (ww, wh, ww, 1),
   ]) {
-    final s1 = stride, s2 = 2 * stride, s3 = 3 * stride, s4 = 4 * stride;
+    final s1 = stride, s2 = 2 * stride;
     for (var line = 0; line < lines; line++) {
       final base = line * lineStride;
       for (var t = 0; t < length; t++) {
         final i = base + t * stride;
         if (t >= _smoothRadius && t < length - _smoothRadius) {
-          // Inside: all nine, unrolled (the kernel is symmetric).
-          sum2[i] = 70 * sum[i] +
-              56 * (sum[i - s1] + sum[i + s1]) +
-              28 * (sum[i - s2] + sum[i + s2]) +
-              8 * (sum[i - s3] + sum[i + s3]) +
-              (sum[i - s4] + sum[i + s4]);
-          weight2[i] = 70 * weight[i] +
-              56 * (weight[i - s1] + weight[i + s1]) +
-              28 * (weight[i - s2] + weight[i + s2]) +
-              8 * (weight[i - s3] + weight[i + s3]) +
-              (weight[i - s4] + weight[i + s4]);
+          // Inside: all five, unrolled (the kernel is symmetric).
+          sum2[i] = 6 * sum[i] +
+              4 * (sum[i - s1] + sum[i + s1]) +
+              (sum[i - s2] + sum[i + s2]);
+          weight2[i] = 6 * weight[i] +
+              4 * (weight[i - s1] + weight[i + s1]) +
+              (weight[i - s2] + weight[i + s2]);
           continue;
         }
         var s = 0.0, wt = 0.0;
@@ -433,8 +432,9 @@ RadarRaster rasterizeRadar(RadarRasterJob job) {
         wetSample[(py ~/ _step) * nx + px ~/ _step] = 1;
       }
       if (anySnow && share > 0) {
-        // Snowfall from the reflectivity rain would have: Z = 200 R^1.6 =
-        // 2000 S², so S = √0.1 · R^0.8.
+        // Snowfall from the reflectivity this rain rate stands for (OPERA
+        // and the levels read it as rain): Z = 200 R^1.6 = 2000 S², so
+        // S = √0.1 · R^0.8.
         mmh = (1 - share) * mmh + share * _snowOfRain * math.pow(mmh, 0.8);
         if (mmh < kRadarMinRate) continue;
       }
@@ -535,7 +535,7 @@ int _hash(int x, int y) {
 const int _kindNoData = 1, _kindCovered = 2;
 
 /// How far rain is averaged, in radar pixels each way, and the weights.
-const int _smoothRadius = 4;
-const List<double> _kernel = [1, 8, 28, 56, 70, 56, 28, 8, 1];
+const int _smoothRadius = 2;
+const List<double> _kernel = [1, 4, 6, 4, 1];
 
 const int _step = 16;

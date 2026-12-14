@@ -201,12 +201,26 @@ void main() {
         lastClass = k;
       }
       expect(row.last, colourOf(radarLevelOf(dbz)));
-      // Light rain's bands reach a few km out (averaged over ~4 km each
-      // way, heavier rain's further), as on DWD's map — not more.
+      // Light rain's bands reach a few radar pixels out (averaged over 2
+      // each way, heavier rain's further), as on DWD's map — not more.
       final col = colRowOf(edge, y, left0: left0, size: fine).$1;
       expect(col, inInclusiveRange(dbz < 20 ? 2065.0 : 2062.0, 2067.0));
     });
   }
+
+  test("a small shower keeps its core's class", () {
+    // 3 × 3 radar pixels (6 km of OPERA's 2 km rain rate) of 4 mm/h, dry
+    // around: averaged 2 pixels each way and through the B-spline, the
+    // middle keeps 2.6 mm/h, the 2-3 mm/h class. Averaged 4 each way (what
+    // suited 1 km pixels) it was 1.8 — two classes below the rain's.
+    final rain = radarLevelOf(radarDbzOfRate(4));
+    final out = draw(job(frameOf((c, r) =>
+        (c - 2067).abs() <= 1 && (r - 2861).abs() <= 1 ? rain : kRadarNoEcho)));
+    final (col, row) = colRowOf(side ~/ 2, side ~/ 2);
+    expect((col.floor(), row.floor()), (2067, 2861));
+    final k = radarClassOfRate(2.6) * 4;
+    expect(rgba(out, side ~/ 2, side ~/ 2), radarClassRgba().sublist(k, k + 4));
+  });
 
   test('a lone shower is a round patch, not a 1 km square', () {
     // One radar pixel with 30 dBZ, dry around; drawn at 38 m a picture

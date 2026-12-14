@@ -95,6 +95,16 @@ When installing the app using adb, NEVER uninstall the existing app to avoid dat
     (~hundreds of m) at a time while the marker/track followed correctly. The patch
     re-stamps every emitted tileset to `mapModel.lastPosition` (cheap re-projection of
     already-loaded tiles) so the map pans smoothly. Drop the override if fixed upstream.
+    Later patches (all in `PATCH.md`): no map rotation, scale-aware tile coverage, one bad
+    marker can't abort a batch, an interrupted pinch, `material_ui` imports, and (0.29.1)
+    **no "No data available" tiles** — a tile outside the installed map's data is an empty
+    picture, not mapsforge's grey frame with red text, and is *emitted*: upstream only
+    emitted after a tile with data, so a view wholly outside the map kept the previous
+    place's tile set, drawn around the dot (`test/unit/map_outside_tiles_test.dart`). The
+    vendored files have **CRLF** line endings — keep them (an edit through Python's text
+    mode turned a 19-line patch into a 563-line diff). The map GUI test logs ~300
+    pre-existing "Image is already disposed" tile-paint errors (caught in `TilePainter`,
+    same before patch 7) while following a GPX route.
 * **GPS: native continuous `LocationManager` on Android (NOT geolocator).** Android uses
   ONE held-open `LocationManager.requestLocationUpdates(GPS_PROVIDER, 1000ms, 0f)` in
   `MainActivity.kt`, streamed to Dart over the `cycle/location` EventChannel and consumed by
@@ -623,7 +633,7 @@ Store-readiness work so far: Komoot upload removed (unofficial API), iOS volume 
 (guideline 2.5.9), Elements map themes replaced by mapsforge's LGPL ones (licence). Still open
 (see the store-launch plan): open-source licences screen, OpenAndroMaps permission for in-app downloads, a store build
 without `MANAGE_EXTERNAL_STORAGE`, privacy policy (it must name what leaves the phone: the radar's
-512 km tiles from EUMETNET, the TEMP/WIND tiles' and the dot's wind arrow's ~2 km position + height to Open-Meteo, the radar
+1024 km tiles from EUMETNET, the TEMP/WIND tiles' and the dot's wind arrow's ~2 km position + height to Open-Meteo, the radar
 snow's grid-cell centres (≥ 0.05°, where the radar sees rain in the area shown) to Open-Meteo, the
 followed route's points every 5 km (~2 km grid) with their heights to Open-Meteo for the WEATHER tile,
 and with "Weather for rides" on every ride's places every 10 km (~2 km grid) with heights and its
@@ -1378,10 +1388,20 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
   "Rain radar" + "Manage maps…" — the layers icon used to open Manage maps directly; it's
   filled while the radar is on) or Settings → Appearance (`AppSettings.radarOverlay`, off by
   default). Home map only.
-  * **Source: OPERA DBZH** (maximum reflectivity, 1 km, a frame every 5 min, out ~4 min
-    after its time, kept 24 h) from `https://s3.r1.cloud.eumetsat.int/openradar-24h/`,
-    file name from the clock (`OPERA@YYYYMMDDTHHMM@0@DBZH.tiff`, `OperaRadarSource.pathOf`),
-    no listing call. Chosen because the rider is in **Germany and Austria**: DWD's WMS
+  * **Source: OPERA RATE** (surface rain rate in mm/h, 2 km, a frame every 15 min, out
+    **12 min** after its time — on 14 Dec 2026 every one to the second — kept 24 h) from
+    `https://s3.r1.cloud.eumetsat.int/openradar-24h/`, file name from the clock
+    (`OPERA@YYYYMMDDTHHMM@0@RATE.tiff`, `OperaRadarSource.pathOf`), no listing call (the
+    bucket does list, `?list-type=2&prefix=…`, handy for checking delays).
+    **Not DBZH** (maximum reflectivity, 1 km, every 5 min, out after 4), which 0.18-0.29.0
+    drew: it's the strongest echo anywhere in the column, so in winter it shows
+    precipitation aloft that never reaches the ground (and the melting layer's bright
+    band). The rider saw "the radar looks different on DWD (shifted?)": on 14 Dec 2026 05:15
+    UTC DBZH had rain over all of Munich, while DWD's WMS and RATE — matching each other
+    town by town — had Munich dry and the rain 15-20 km south (Garmisch → Kufstein). Not a
+    shift: the projection was right. RATE's metadata says `zr_a` 200 / `zr_b` 1.6, i.e.
+    Marshall-Palmer like the colour classes, so `radarLevelsOfRate` packs mm/h back into
+    the reflectivity levels the drawing and the snow conversion work in. Chosen because the rider is in **Germany and Austria**: DWD's WMS
     (`dwd:Niederschlagsradar`, easy server-rendered tiles, even a +2 h nowcast) returns
     no-data (-999 via GetFeatureInfo) for Graz, Vienna, Klagenfurt and Bozen; RainViewer's
     free tier stops at zoom 7, has no nowcast since 2026 and is personal/educational only;
@@ -1390,15 +1410,17 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     rain in Carinthia's valleys shows is the radars' limit, not the app's. The bucket
     answers **403** (not 404) for a frame not out yet. If EUMETNET moves it again, the
     backup is `https://object-store.os-api.cci1.ecmwf.int/openradar-24h-backup`.
-  * **Only the needed bytes**: the file is a cloud-optimised GeoTIFF (3800 × 4400, 512 px
-    Deflate tiles, two float32 samples per pixel — DBZH + quality — overviews at 2-16 km).
+  * **Only the needed bytes**: the file is a cloud-optimised GeoTIFF (1900 × 2200 at 2 km,
+    512 px Deflate tiles, two float32 samples per pixel — RATE + quality — overviews at
+    4-16 km; DBZH was 3800 × 4400 at 1 km).
     `parseCloudGeoTiff` (our own minimal reader: classic TIFF, chunky float32, Deflate, LAEA
     GeoKeys — anything else is a `FormatException`, so a format change shows "no radar",
     not a wrong picture) reads the header from one 16 KB range request; `radarTilesFor`
     picks the coarsest level whose pixels cover ≤ 2 screen pixels (≤ 4 tiles, else
     coarser) and only those tiles are range-fetched. Samples are packed to a byte
-    (`radarLevelOf`: NaN = covered/no echo → 0, fill -9999000 = no coverage → 255, else
-    0.5 dBZ steps). Drawn from 0.1 mm/h (7 dBZ); no coverage is a faint grey.
+    (`radarLevelsOfRate`: NaN or 0 mm/h = covered/no echo → 0, fill -9999000 = no coverage
+    → 255, else the rate's Marshall-Palmer reflectivity in 0.5 dBZ steps, ~7 % in mm/h).
+    Drawn from 0.1 mm/h (7 dBZ); no coverage is a faint grey.
   * **The look: like the DWD app** (0.19.2, chosen by the rider from renders of the same
     frame beside a WarnWetter screenshot). Colours are DWD's radar-map classes
     (`kRadarClasses`, the `dwd:Niederschlagsradar` SLD on maps.dwd.de: 15 classes
@@ -1406,8 +1428,10 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     Marshall-Palmer Z = 200 R^1.6, `radarDbzOfRate`/`radarRateOfDbz`), all at `kRadarAlpha`
     (65 %). **The app's map is smoothed** (the WMS draws crisp 1 km squares when zoomed in,
     the app doesn't): broad bands, no 1 km detail. `rasterizeRadar` therefore averages the
-    radar pixels' **rain rates** (no echo = 0) with a binomial kernel 4 pixels each way
-    (1 8 28 56 70 56 28 8 1, σ ≈ 1.4 radar px), **over covered pixels only** (weights summed
+    radar pixels' **rain rates** (no echo = 0) with a binomial kernel **2 pixels each way**
+    (1 4 6 4 1, σ = 1 radar px = 2 km; on 1 km DBZH it was 4 each way, 1 8 28 56 70 56 28 8
+    1, σ 1.4 km — kept on 2 km pixels it blurred bands into blobs and averaged a 6 km
+    shower's core two classes down), **over covered pixels only** (weights summed
     alongside — rain neither fades at the coverage's edge nor spills into a tile that isn't
     loaded), then a **cubic B-spline** over the 4 × 4 around each picture pixel. In mm/h,
     not dBZ: light rain's band at the edge is a few km wide, as on DWD's map. The averaged
@@ -1425,7 +1449,7 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     around are mostly outside it. The picture is
     always as fine as `_maxImageSide` (1024) allows — ~2 map px a picture pixel; 0.18 drew
     3 picture pixels a radar pixel and let the GPU scale it up. Cost: the needed radar
-    pixels (plus the kernel's 4 each way) are unpacked into a window once (`Float32List`s),
+    pixels (plus the kernel's 2 each way) are unpacked into a window once (`Float32List`s),
     averaged in two separable passes (unrolled inside), each picture pixel reads 16 rates
     and walks the 15 class bounds, the position steps linearly along a 16 px block; dry
     pixels are skipped early (`nearRain`: the B-spline is a weighted mean, so it can't
@@ -1436,15 +1460,17 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     tool). 65 % (0.18 had up to 90 %) so streets show through, and the location dot
     gets a dark ring while the radar is on (`LivePositionMarker.haloColor`, `map_screen`
     `_dotHalo`): the dark style's cyan dot is close to the light-rain colours. Tests:
-    `radar_raster_test` (a field linear in mm/h drawn exactly where it is, a 1 km
+    `radar_raster_test` (a field linear in mm/h drawn exactly where it is, a pixel-by-pixel
     checkerboard one even colour, the sharp class edge at 15 and 40 dBZ rising
-    monotonically and reaching only a few km out, a lone shower round, a missing neighbour
-    tile — mutation-checked: no averaging, squares, unloaded pixels counted as dry; the
+    monotonically and reaching only a few pixels out, a small shower keeping its core's
+    class, a lone shower round, a missing neighbour tile — mutation-checked: no averaging,
+    squares, unloaded pixels counted as dry, the 1 km kernel; these run on the DBZH
+    fixture's grid, the raster only sees levels and the grid; the
     B-spline vs a straight blend on the averaged field isn't pinned, the difference is
     slight once averaged), `radar_palette_test` (DWD classes, Marshall-Palmer, the class of
-    a rate agrees with the levels', one alpha), the ring in `live_track_marker_test`
+    a rate agrees with the levels', RATE packing, one alpha), the ring in `live_track_marker_test`
     (rendered) and `radar_test` (on/off). Compared offline from real OPERA frames beside the
-    rider's WarnWetter screenshot; not yet looked at on the emulator.
+    rider's WarnWetter screenshot, and in 0.29.1 RATE beside DWD's WMS at zoom 8 and 10.
   * **Projection:** ellipsoidal Lambert azimuthal equal-area (`LaeaProjection`, Snyder),
     GeoKeys: centre 55° N 10° E, FE 1 950 000, FN -2 100 000, WGS 84; model origin (0, 0)
     at the top-left. Checked against EPSG Guidance Note 7-2's worked example (to the cm)
@@ -1461,10 +1487,12 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     **premultiplied** alpha (`radarRgbaTable`).
   * **When it downloads** (`RadarController`): only while on **and** the app is in the
     foreground (`appForegroundProvider`, shared with the TEMP tile); on switch-on / coming back it checks at once,
-    then at frame time + 10 min (the next frame's), retrying every 2 min when the server is
-    unreachable or has nothing. A picture older than 45 min is dropped (rain moves); older
-    than 15 min shows its age in amber. A failed tile isn't retried for 30 s (the overlay
-    asks on every map move). Your position never goes out — only which 512 km tile (the
+    then at frame time + 28 min (the next frame's 15 + 13), retrying every 2 min when the
+    server is unreachable or has nothing; `radarCandidateTimes` tries the last hour's
+    slots from 10 min back (`kRadarInterval`). So the picture shown is 13-28 min old; older
+    than 45 min it's dropped (rain moves); older than 30 min (one missed) it shows its age
+    in amber. A failed tile isn't retried for 30 s (the overlay
+    asks on every map move). Your position never goes out — only which 1024 km tile (the
     snow below sends grid-cell centres of the area shown).
   * **Credit (CC BY):** `RadarCredit` on the OSM credit's line, to its left (the line is
     now a `Row`): colour scale, picture time or why there's none ("Radar …", "Radar
@@ -1476,13 +1504,15 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     stop the debug overflow error, so clipping wasn't enough. A tap opens
     `RadarInfoSheet` (`radar_info_sheet.dart`: legend of the classes, the snow marks, what's
     sent, both sources with their links). About has `radarCreditTile` (source, licence,
-    "reprojected and recoloured"). NOTICE.md lists it. `test/fixtures/opera/` holds the first 30 KB of a real
-    frame (header + the 16 km overview) with its CC BY note.
+    "reprojected and recoloured"). NOTICE.md lists it. `test/fixtures/opera/` holds the head of a real
+    DBZH frame (30 KB) and a real RATE frame (49 KB) — header + the 16 km overview — with
+    their CC BY note; the controller and source tests use the RATE one.
   * Tests: unit (`laea_projection_test`, `cloud_geotiff_test` — real fixture + synthetic
     COGs from `test/support/test_cog.dart`, `radar_palette_test`, `radar_frame_test`,
     `radar_raster_test` — per-pixel against exact projection, `radar_source_test` — range
-    requests via `rangeServingClient`, `radar_controller_test` — schedule, offline, max age,
-    background, tile retry), widget (`radar_credit_test`, radar switch + About credit in
+    requests via `rangeServingClient`, RATE file names, 15-min slots, mm/h packed,
+    `radar_controller_test` — schedule (due 13 min after the next slot), offline, max age,
+    background, tile retry; mutation-checked in 0.29.1), widget (`radar_credit_test`, radar switch + About credit in
     `settings_screen_test`), GUI `integration_test/radar_test.dart` (layers menu → a
     synthetic OPERA frame with rain over Monaco, served through the real source, is drawn;
     off again). `map_test` now opens Manage maps through the layers menu.

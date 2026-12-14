@@ -56,7 +56,7 @@ class RadarState {
 ///
 /// While the overlay is switched on (`AppSettings.radarOverlay`) and the app
 /// is in the foreground, it fetches the newest OPERA picture, and the next
-/// one when that should be out (every 5 minutes, ~4-5 minutes after its
+/// one when that should be out (every 15 minutes, ~12 minutes after its
 /// observation time). Only the tiles of the area the map shows
 /// ([request]) are downloaded. Nothing runs in the background or while it's
 /// off.
@@ -65,20 +65,23 @@ final radarControllerProvider = NotifierProvider<RadarController, RadarState>(
 );
 
 class RadarController extends Notifier<RadarState> {
-  /// Pictures come every 5 minutes.
-  static const interval = Duration(minutes: 5);
+  /// Pictures come every 15 minutes.
+  static const interval = kRadarInterval;
 
-  /// How long after its observation time a picture is reliably out.
-  static const publishDelay = Duration(minutes: 5);
+  /// How long after its observation time a picture is reliably out (on
+  /// 14 Dec 2026 every one appeared 12 minutes after, to the second).
+  static const publishDelay = Duration(minutes: 13);
 
   /// A failed or empty check is retried after this.
   static const retryAfter = Duration(minutes: 2);
 
-  /// Rain moves 30-60 km/h: an older picture isn't shown at all.
+  /// Rain moves 30-60 km/h: an older picture isn't shown at all. (The
+  /// newest is 13-28 minutes old; this lets one be missed.)
   static const maxAge = Duration(minutes: 45);
 
-  /// The age from which the picture's time is shown as stale.
-  static const staleAfter = Duration(minutes: 15);
+  /// The age from which the picture's time is shown as stale: the newest
+  /// is at most 28 minutes old, so the one after it was missed.
+  static const staleAfter = Duration(minutes: 30);
 
   /// A tile that failed isn't asked for again before this (the map asks on
   /// every move, up to once a frame).

@@ -6,10 +6,11 @@ import 'package:http/testing.dart';
 
 /// Builds a small cloud-optimised GeoTIFF laid out like OPERA's radar
 /// composite: little-endian classic TIFF, tiled, two float32 samples per
-/// pixel (reflectivity + quality), Deflate, overviews, Lambert azimuthal
+/// pixel (the value + quality), Deflate, overviews, Lambert azimuthal
 /// equal-area GeoKeys, GDAL no-data.
 ///
-/// [sample] gives the full-resolution reflectivity at (col, row); overviews
+/// [sample] gives the full-resolution value at (col, row) — the surface rain
+/// rate in mm/h, as in the RATE product the app reads; overviews
 /// take the nearest full-resolution pixel (like OPERA's, GDAL "NEAREST").
 /// [gap] puts that many bytes between the image headers and their tables, to
 /// make a header longer than the first range request.

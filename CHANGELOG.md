@@ -8,6 +8,21 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-12-14
+
+### Fixed
+- The rain radar showed rain where it was dry on the ground: it drew the strongest echo
+  anywhere in the air above a place, which in winter is often snow or rain aloft that never
+  reaches the ground (on 14 Dec 2026 it had rain all over Munich while it was dry there and
+  the DWD app showed the rain 15-20 km further south). It now shows the rain reaching the
+  ground, as the DWD app does. That picture comes every 15 minutes instead of 5, about 12
+  minutes after its time, so the radar is up to ~28 minutes old (amber from 30).
+- Tiles beyond the installed map's area no longer show grey frames with a red "No data
+  available" — they stay the map's background colour.
+- A map view entirely outside the installed map (zoomed out or moved past its edge) kept
+  showing the tiles of the place before, drawn around your position as if you were still
+  there; it now shows the background (and the radar over it).
+
 ## [0.29.0] - 2026-12-14
 
 ### Added
@@ -1088,7 +1103,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.29.1...HEAD
+[0.29.1]: https://github.com/orgi/cycle/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/orgi/cycle/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/orgi/cycle/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/orgi/cycle/compare/v0.26.1...v0.27.0
