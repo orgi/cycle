@@ -2,6 +2,7 @@ import 'package:cycle/features/chains/application/chain_providers.dart';
 import 'package:cycle/core/services/settings/app_settings.dart';
 import 'package:cycle/core/models/chain_log.dart';
 import 'package:cycle/core/metrics/elevation.dart';
+import 'package:cycle/core/metrics/power_estimate.dart';
 import 'package:cycle/core/models/bike_profile.dart';
 import 'package:cycle/core/models/bike_settings.dart';
 import 'package:cycle/core/models/home_layout.dart';
@@ -14,6 +15,7 @@ import 'package:cycle/features/map/application/home_layout_providers.dart';
 import 'package:cycle/features/map/presentation/elevation_profile_strip.dart';
 import 'package:cycle/features/map/presentation/home_overlay.dart';
 import 'package:cycle/features/map/presentation/time_stat.dart';
+import 'package:cycle/features/power/application/power_providers.dart';
 import 'package:cycle/features/routing/application/follow_route_providers.dart';
 import 'package:cycle/features/routing/domain/follow_route.dart';
 import 'package:cycle/features/routing/domain/route_navigator.dart';
@@ -33,7 +35,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fakes.dart';
 
-/// Records nothing: just the state, and whether a start was a manual one.
 class _Weather extends WeatherController {
   _Weather(this.fixed);
   final WeatherState fixed;
@@ -48,6 +49,7 @@ class _Heading extends TravelHeadingController {
   double? build() => fixed;
 }
 
+/// Records nothing: just the state, and whether a start was a manual one.
 class _Recording extends RecordingController {
   bool? manual;
 
@@ -59,6 +61,13 @@ class _Recording extends RecordingController {
 
   @override
   Future<void> stop() async => state = false;
+}
+
+class _Power extends LivePowerController {
+  _Power(this.fixed);
+  final PowerEstimate? fixed;
+  @override
+  PowerEstimate? build() => fixed;
 }
 
 class _Following extends FollowRouteController {
@@ -86,6 +95,7 @@ void main() {
     RideMetrics? ride,
     List overrides = const [],
     VoidCallback? Function(HomeTile tile)? onTileTap,
+    SensorSnapshot snapshot = const SensorSnapshot(heartRate: 142),
   }) async {
     store = FakeBikeProfilesStore(BikeProfilesState(
       profiles: [
@@ -103,8 +113,7 @@ void main() {
         settingsStoreProvider.overrideWithValue(FakeSettingsStore()),
         bikeProfilesStoreProvider.overrideWithValue(store),
         rideMetricsProvider.overrideWithValue(ride ?? metrics),
-        sensorSnapshotProvider.overrideWith(
-            (ref) => Stream.value(const SensorSnapshot(heartRate: 142))),
+        sensorSnapshotProvider.overrideWith((ref) => Stream.value(snapshot)),
         ...overrides.cast(),
       ],
       child: MaterialApp(
@@ -1090,6 +1099,54 @@ void main() {
       expect(find.descendant(
               of: find.byKey(const Key('windTile')), matching: find.text('20')),
           findsOneWidget);
+    });
+  });
+
+  group('POWER tile (estimated)', () {
+    final powerLayout = HomeLayout.standard
+        .replace(const TilePos(bottom, 1, 2), HomeTile.estPower);
+    PowerEstimate estimate(double climbW, double airW) => PowerEstimate(
+        PowerParts(
+            climbW: climbW, rollingW: 30, airW: airW, accelerationW: 0),
+        const PowerInputs(speedMps: 7, massKg: 85, cdaM2: 0.38, crr: 0.006));
+    Finder inTile(String text) => find.descendant(
+        of: find.byKey(const Key('estPowerTile')), matching: find.text(text));
+
+    testWidgets('the estimate to 5 W, said to be one; a tap is for what '
+        'it\'s made of', (tester) async {
+      final tapped = <HomeTile>[];
+      // (100 + 30 + 52) / 0.97 = 187.6 → 190
+      await pump(tester,
+          layout: powerLayout,
+          overrides: [
+            livePowerProvider.overrideWith(() => _Power(estimate(100, 52))),
+          ],
+          onTileTap: (t) => () => tapped.add(t));
+      expect(inTile('POWER'), findsOneWidget);
+      expect(inTile('190'), findsOneWidget);
+      expect(inTile('W'), findsOneWidget);
+      expect(inTile('est.'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('estPowerTile')));
+      expect(tapped, [HomeTile.estPower]);
+    });
+
+    testWidgets('no speed yet: a dash', (tester) async {
+      await pump(tester,
+          layout: powerLayout,
+          overrides: [livePowerProvider.overrideWith(() => _Power(null))]);
+      expect(inTile('—'), findsOneWidget);
+    });
+
+    testWidgets('a linked power meter\'s reading instead', (tester) async {
+      await pump(tester,
+          layout: powerLayout,
+          snapshot: const SensorSnapshot(power: 212),
+          overrides: [
+            livePowerProvider.overrideWith(() => _Power(estimate(100, 52))),
+          ]);
+      expect(inTile('212'), findsOneWidget);
+      expect(inTile('meter'), findsOneWidget);
+      expect(inTile('190'), findsNothing);
     });
   });
 }

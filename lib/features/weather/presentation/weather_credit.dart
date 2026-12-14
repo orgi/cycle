@@ -10,9 +10,10 @@ import '../../settings/application/settings_providers.dart';
 import 'weather_info_sheet.dart';
 
 /// Whether the map's credit line names Open-Meteo: for its weather shown
-/// without a credit of its own beside it — the wind arrow at the dot, and the
-/// TEMP/WIND tile, whose label line holds the wind. (TEMP and WIND keep the
-/// credit on their own label lines.) Not while the rain radar's credit already
+/// without a credit of its own beside it — the wind arrow at the dot, the
+/// TEMP/WIND tile, whose label line holds the wind, and the POWER tile's
+/// estimate, made with the wind. (TEMP and WIND keep the credit on their own
+/// label lines.) Not while the rain radar's credit already
 /// names Open-Meteo (the snow's data in use).
 final weatherCreditShownProvider = Provider<bool>((ref) {
   final s = ref.watch(settingsProvider);
@@ -20,7 +21,8 @@ final weatherCreditShownProvider = Provider<bool>((ref) {
   final tempWind = [
     ...layout.top,
     ...layout.bottom,
-  ].any((row) => row.contains(HomeTile.tempWind));
+  ].any((row) => row.contains(HomeTile.tempWind) ||
+      row.contains(HomeTile.estPower));
   if (!s.windArrow && !tempWind) return false;
   final radarNamesIt =
       s.radarOverlay &&

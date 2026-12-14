@@ -36,6 +36,7 @@ import '../../weather/presentation/route_weather_sheet.dart';
 import '../../weather/presentation/weather_info_sheet.dart';
 import '../../weather/presentation/weather_credit.dart';
 import '../../tracks/application/oruxmaps_providers.dart';
+import '../../power/presentation/power_info_sheet.dart';
 import '../../routing/application/follow_route_providers.dart';
 import '../../routing/domain/follow_route.dart';
 import '../../routing/domain/gpx_route_parser.dart';
@@ -859,6 +860,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
                 // The forecast along the route, stop by stop.
                 HomeTile.routeWeather => () =>
                     unawaited(showRouteWeather(context)),
+                // What the estimate is made of, the weights to change.
+                HomeTile.estPower => () => unawaited(showPowerInfo(context)),
                 _ => null,
               },
               belowTop: [

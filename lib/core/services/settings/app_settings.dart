@@ -1,5 +1,11 @@
 import '../../models/bike_settings.dart';
 
+/// The rider's weight until they set theirs (kg).
+const double kDefaultRiderWeightKg = 75;
+
+/// The weights the setting takes (kg).
+const double kMinRiderWeightKg = 20, kMaxRiderWeightKg = 250;
+
 /// Distance/speed unit system the UI displays in.
 enum UnitSystem {
   metric('km', 'km/h', 'm', '°C'),
@@ -78,6 +84,7 @@ class AppSettings {
     this.radarSnow = true,
     this.windArrow = false,
     this.rideWeather = false,
+    this.riderWeightKg = kDefaultRiderWeightKg,
     this.legacyBikeSettings,
   });
 
@@ -167,6 +174,10 @@ class AppSettings {
   /// ride's places (~2 km grid) and times, so off by default.
   final bool rideWeather;
 
+  /// The rider's weight with clothes and what they carry (kg), for the power
+  /// estimate (with the bike's own weight, `BikeSettings.weightKg`).
+  final double riderWeightKg;
+
   /// [continueRideWithinMinutes] as a duration, or null when off.
   Duration? get continueRideWindow => continueRideWithinMinutes > 0
       ? Duration(minutes: continueRideWithinMinutes)
@@ -198,6 +209,7 @@ class AppSettings {
     bool? radarSnow,
     bool? windArrow,
     bool? rideWeather,
+    double? riderWeightKg,
   }) =>
       AppSettings(
         units: units ?? this.units,
@@ -223,6 +235,7 @@ class AppSettings {
         radarSnow: radarSnow ?? this.radarSnow,
         windArrow: windArrow ?? this.windArrow,
         rideWeather: rideWeather ?? this.rideWeather,
+        riderWeightKg: riderWeightKg ?? this.riderWeightKg,
         legacyBikeSettings: legacyBikeSettings,
       );
 
@@ -244,6 +257,7 @@ class AppSettings {
         'radar_snow': radarSnow,
         'wind_arrow': windArrow,
         'ride_weather': rideWeather,
+        'rider_weight_kg': riderWeightKg,
         ...?legacyBikeSettings?.toJson(),
       };
 
@@ -270,12 +284,17 @@ class AppSettings {
         radarSnow: json['radar_snow'] as bool? ?? true,
         windArrow: json['wind_arrow'] as bool? ?? false,
         rideWeather: json['ride_weather'] as bool? ?? false,
+        riderWeightKg: _weight(json['rider_weight_kg']) ?? kDefaultRiderWeightKg,
         legacyBikeSettings: _legacyBikeKeys.any(json.containsKey)
             ? BikeSettings.fromJson(json)
             : null,
       );
 
   static int? _minutes(Object? v) => v is num && v >= 0 ? v.toInt() : null;
+  static double? _weight(Object? v) =>
+      v is num && v >= kMinRiderWeightKg && v <= kMaxRiderWeightKg
+          ? v.toDouble()
+          : null;
 
   /// The keys the per-bike settings were stored under while app-wide.
   static const _legacyBikeKeys = [
@@ -305,6 +324,7 @@ class AppSettings {
       other.radarSnow == radarSnow &&
       other.windArrow == windArrow &&
       other.rideWeather == rideWeather &&
+      other.riderWeightKg == riderWeightKg &&
       other.legacyBikeSettings == legacyBikeSettings;
 
   @override
@@ -326,5 +346,6 @@ class AppSettings {
       radarSnow,
       windArrow,
       rideWeather,
+      riderWeightKg,
       legacyBikeSettings);
 }

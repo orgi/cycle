@@ -18,6 +18,7 @@ import '../../routing/domain/follow_route.dart';
 import '../../sensors/application/sensor_providers.dart';
 import '../../settings/application/settings_providers.dart';
 import '../../tracks/presentation/widgets/track_segments.dart';
+import '../../power/application/power_providers.dart';
 import '../../weather/application/weather_providers.dart';
 import '../../weather/application/wind_providers.dart';
 import '../../weather/presentation/route_weather_strip.dart';
@@ -498,6 +499,7 @@ IconData _icon(HomeTile t) => switch (t) {
       HomeTile.heartRate => Icons.favorite_border,
       HomeTile.cadence => Icons.autorenew,
       HomeTile.power => Icons.bolt,
+      HomeTile.estPower => Icons.bolt_outlined,
       HomeTile.chain => Icons.link,
       HomeTile.temperature => Icons.thermostat,
       HomeTile.wind => Icons.air,
@@ -620,6 +622,18 @@ class HomeTileView extends ConsumerWidget {
       case HomeTile.power:
         final v = sensorValue((s) => s.power);
         return stat(v?.toString() ?? '—', 'W');
+      case HomeTile.estPower:
+        // A power meter's reading while there is one; else the estimate,
+        // to 5 W — it's rough, and whole watts would flicker.
+        final metered = sensorValue((s) => s.power);
+        if (metered != null) {
+          return stat('$metered', 'W',
+              key: const Key('estPowerTile'), detail: 'meter');
+        }
+        final w = ref.watch(livePowerProvider
+            .select((e) => e == null ? null : (e.watts / 5).round() * 5));
+        return stat(w == null ? '—' : '$w', w == null ? '' : 'W',
+            key: const Key('estPowerTile'), detail: 'est.');
       case HomeTile.chain:
         // Since waxing (big, with a drop), Σ in total (small, on the label
         // line); red once the chain's check is due.

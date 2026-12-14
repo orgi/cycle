@@ -1740,8 +1740,8 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     ahead); else the clearest. Re-chosen only when the dot's pixel, the zoom, a line's
     version, the label or the heading's 45° bucket changes, not on every pan frame.
     **Credit:** `WeatherCredit` ("Open-Meteo", the OSM credit's style, tap = the
-    weather sheet) left of the OSM credit while the arrow is on or the layout has TEMP/WIND,
-    except while the radar's credit already names Open-Meteo (snow data in use). Tests:
+    weather sheet) left of the OSM credit while the arrow is on or the layout has TEMP/WIND
+    or POWER (0.28.0, it uses the wind), except while the radar's credit already names Open-Meteo (snow data in use). Tests:
     `map_wind_test` (the colour scale — exact stops, monotonic; the provider: off = no
     weather asked, north up whatever the heading, colours, mph; the credit's rule),
     `wind_spot_test` (no lines → right of the way; on a road → beside it; a turn just ahead
@@ -1836,6 +1836,73 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     phone. **An emulator ride along one exact latitude draws no track** on the ride map (the
     start/finish dots and the wind arrows do; weather on or off) — give scripted `geo fix`
     rides a metre or two of wander.
+
+* **Power estimate** (0.28.0; `lib/core/metrics/power_estimate.dart` + `ride_power.dart`,
+  `lib/core/models/bike_kind.dart`, pure + unit-tested; `lib/features/power/`). Asked for by
+  the rider: "given the wind, speed and gradient — and a possible bicycle and rider weight:
+  could we do a rough calculation for the watts". For riders without a power meter; a
+  meter's reading always wins where there is one.
+  * **Model** (Martin et al. 1998, `powerParts`): climbing m·g·sin(atan(grade))·v, rolling
+    Crr·m·g·cos·v, air ½ρ·CdA·(v+w)|v+w|·v (w = the headwind part along the way),
+    speeding up m·a·v; pedal power = max(0, sum) / 0.97 (`kDrivetrainEfficiency`) — the
+    legs never put in negative watts, so a descent reads 0. **The wind at the rider is
+    0.55 × the model's 10 m wind** (`kWindAtRider`, a log profile with 0.1 m roughness,
+    ~1.2 m up). Air density from the barometric height formula and the weather's
+    temperature (`airDensity`, 15 °C without one). Below 1 m/s (`kPowerMovingMps`) it's 0.
+  * **Bike kinds** (`BikeKind`, CdA m² / Crr / typical kg): road 0.32 / 0.0045 / 9,
+    gravel / trekking 0.38 / 0.006 / 12 (the fallback, `BikeKind.fallback`), mountain
+    0.45 / 0.009 / 14, city / upright 0.55 / 0.0075 / 17, e-bike 0.55 / 0.008 / 24 (rider
+    and motor together). Per bike in `BikeSettings.kind` + `weightKg` (null = the kind's
+    typical, `effectiveWeightKg`), so they **sync with the bike settings**; JSON writes
+    `kind` only when not the fallback and `weight_kg` only when set. **The rider's weight is
+    local** (`AppSettings.riderWeightKg`, 75 kg default, 20-250) — it's the person's, not
+    the bike's. Edited in Settings → Bikes ("Your weight") and the bike's settings'
+    "Power estimate" section (`power_dialogs.dart`), or from the sheet.
+  * **Live** (`livePowerProvider`, autoDispose, alive while the POWER tile or its sheet
+    watches it): fed on every `rideMetricsProvider` change with the current speed, the
+    gradient shown (**the followed route's first**, `routeGradeProvider`, else
+    `RideMetrics.gradePercent`, which only exists while recording, else flat), the wind
+    along the way (`currentWeatherProvider` + `travelHeadingProvider`, which it keeps alive
+    — the same request as TEMP/WIND, so nothing new is sent), the active bike and the
+    rider. `LivePowerEstimator` averages the parts over 5 s; the acceleration is from the
+    speed ≥ 3 s back (only if 0.5-9 s old). The clock is `powerClockProvider` (the GUI test
+    runs it on the fixes' own time — it sends a second's fixes every 50 ms, which on the
+    wall clock read as a 2100 W sprint). `HomeTile.estPower` (id `est_power`, label POWER,
+    picker "Power (estimated)"): rounded to 5 W with "est.", the meter's reading with
+    "meter" while a power sensor reports. Tap → `PowerInfoSheet`: the parts in W (negatives
+    with "−"), the inputs in words, the rider's weight (editable) and the bike (opens its
+    settings), how rough it is (±20 % or more), the Open-Meteo link.
+  * **Per ride** (`ridePowerOf`, `RidePowerCard` on the Stats tab before the weather):
+    interval by interval over the saved points with the **ride's** bike
+    (`bikeSettingsLookupProvider`), the gradient from its heights (`rideGrades`: centred
+    least squares over 150 m, null under 60 % of it or < 3 heights; ends filled from the
+    nearest), and with "Weather for rides" its wind along the way (`RideWeather.at` +
+    `rideHeadings`) and temperature. Speeds smoothed over 5 samples, **the acceleration
+    over 9**: GPS speeds jitter, and over 5 the A33's rides spent a median 6.5 % of their
+    work "speeding up", over 9 4.7 % (their stops are in that). A gap > 10 s counts d/dt
+    and no acceleration. Shows the average while moving, kJ and kcal (≈ kJ at 24 %
+    efficiency), the shares (air / climbing / rolling / speeding up), what it used, and a
+    meter's average beside it (`meteredAvgWatts`, if ≥ half the moving points have one).
+    **Too fast for anyone** (`kMaxHumanWatts` 1500 W): such intervals are left out
+    (`tooFastSeconds`); a ride is `plausible` only with ≤ 20 % of its time too fast and an
+    average ≤ 45 km/h (`kMaxRideAvgMps`), else the card says "a car or a train?". Replayed
+    over the A33 backup's ~400 rides > 5 km (gravel, 75 + 12 kg, no weather): median 194 W
+    (one in ten < 144, > 244), and only the one car ride (80 km/h, 12 % too fast) flagged;
+    the bike rides had ≤ 2.6 % too fast, one with a 128 km/h glitch 9 %. 4 ms warm for the
+    largest (6186 points) on the dev PC, so it runs on the main thread, made again only
+    when the points or (weather, rider, kind, bike kg) change.
+  * Tests: unit (`power_estimate_test`, `ride_power_test` incl. seeded speed jitter, a car,
+    a glitch; `live_power_test` — the wind's sign, the route's gradient first, the
+    temperature; the kind/weight in `bike_settings_test`, the rider's in
+    `app_settings_test`), widget (`power_info_sheet_test`, `ride_power_card_test`, the
+    POWER group in `home_overlay_test`, the credit in `map_wind_test`, the dialogs in
+    `settings_screen_test` / `bike_settings_screen_test`) — mutation-checked (12, e.g. the
+    10 m wind at the rider, the GPS gradient before the route's, the active bike for a past
+    ride, no too-fast limit); GUI `integration_test/power_test.dart` (weights and a road
+    bike set in Settings, POWER added in the editor, up 5 % into a 25 km/h easterly = the
+    model's watts ±12, the sheet, down with it 0 W, the ride's card). Seen on the emulator
+    with the real API (Monaco: 415 W up 5 % at 25 km/h, 80 + 9 kg, road; the sheet; the
+    card); not yet on a phone.
 
 ## Known gotchas
 

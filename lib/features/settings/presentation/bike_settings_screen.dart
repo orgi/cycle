@@ -6,7 +6,9 @@ import '../../../core/models/bike_settings.dart';
 import '../../../core/models/home_layout.dart';
 import '../../chains/presentation/chains_screen.dart';
 import '../../map/application/home_layout_providers.dart';
+import '../../power/presentation/power_dialogs.dart';
 import '../application/bike_profile_providers.dart';
+import '../application/settings_providers.dart';
 import 'widgets/bike_color_dot.dart';
 import 'widgets/bike_sensor_picker.dart';
 import 'widgets/settings_header.dart';
@@ -47,6 +49,7 @@ class BikeSettingsScreen extends ConsumerWidget {
     }
     final settings = ref.watch(bikeSettingsLookupProvider)(bike.id);
     final notifier = ref.read(bikeProfilesProvider.notifier);
+    final units = ref.watch(settingsProvider.select((s) => s.units));
     Future<void> save(BikeSettings next) => notifier.setSettings(bike.id, next);
 
     return Scaffold(
@@ -160,6 +163,25 @@ class BikeSettingsScreen extends ConsumerWidget {
               onTap: () =>
                   save(settings.copyWith(homeLayout: HomeLayout.standard)),
             ),
+          const SettingsHeader('Power estimate'),
+          ListTile(
+            key: const Key('bikeKindTile'),
+            title: const Text('Kind of bike'),
+            subtitle: Text('${settings.kind.label} — '
+                '${settings.kind.description.toLowerCase()}'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => pickBikeKind(context, settings, save),
+          ),
+          ListTile(
+            key: const Key('bikeWeightTile'),
+            title: const Text('Weight'),
+            subtitle: Text(
+                '${formatWeight(settings.effectiveWeightKg, units)}'
+                '${settings.weightKg == null ? ' (typical)' : ''}'
+                ' — with bags, bottles and lock'),
+            trailing: const Icon(Icons.edit_outlined),
+            onTap: () => editBikeWeight(context, units, settings, save),
+          ),
           const SettingsHeader('Chain'),
           ChainsTile(key: const Key('bikeChainsTile'), bikeId: bike.id),
         ],

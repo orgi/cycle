@@ -141,6 +141,7 @@ void main() {
     await tester.pumpAndSettle();
     final toggle = find.byKey(const Key('rideWeatherSwitch'));
     await tester.scrollUntilVisible(toggle, 200);
+    await tester.ensureVisible(toggle); // wholly, so the tap hits it
     await tester.pumpAndSettle();
     await tester.tap(toggle);
     await waitFor(

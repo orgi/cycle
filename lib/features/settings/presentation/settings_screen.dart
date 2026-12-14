@@ -16,6 +16,7 @@ import '../../weather/presentation/weather_info_sheet.dart';
 import '../../tracks/application/track_providers.dart';
 import '../../tracks/application/track_repair.dart';
 import '../../weather/application/ride_weather_providers.dart';
+import '../../power/presentation/power_dialogs.dart';
 import '../application/bike_profile_providers.dart';
 import '../application/settings_providers.dart';
 import 'bike_settings_screen.dart';
@@ -158,6 +159,16 @@ class SettingsScreen extends ConsumerWidget {
                     bikeId: active.id,
                     title: 'Chains for ${active.name}',
                   ),
+                ListTile(
+                  key: const Key('riderWeightTile'),
+                  leading: const Icon(Icons.person_outline),
+                  title: const Text('Your weight'),
+                  subtitle: Text(
+                      '${formatWeight(settings.riderWeightKg, settings.units)}'
+                      ' — for the POWER tile\'s estimate, with the bike\'s'),
+                  trailing: const Icon(Icons.edit_outlined),
+                  onTap: () => editRiderWeight(context, ref),
+                ),
               ],
             );
           }),

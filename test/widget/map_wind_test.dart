@@ -201,6 +201,12 @@ void main() {
       expect(find.text('Open-Meteo'), findsOneWidget);
       await show(tester, layout: withTempWind);
       expect(credit, findsOneWidget);
+      // The POWER tile's estimate is made with the wind; its label line
+      // says "est.".
+      await show(tester,
+          layout: HomeLayout.standard.replace(
+              const TilePos(HomeArea.bottom, 1, 2), HomeTile.estPower));
+      expect(credit, findsOneWidget);
     });
 
     testWidgets('not twice: the radar\'s credit names it while the snow\'s '

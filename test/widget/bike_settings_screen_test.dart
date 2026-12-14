@@ -1,3 +1,4 @@
+import 'package:cycle/core/models/bike_kind.dart';
 import 'package:cycle/core/models/bike_profile.dart';
 import 'package:cycle/core/models/bike_settings.dart';
 import 'package:cycle/core/models/home_layout.dart';
@@ -178,6 +179,52 @@ void main() {
         autoStartEnabled: true,
       ),
     );
+  });
+
+  testWidgets('power estimate: the kind of bike, and its weight — typical '
+      'for the kind until set, back to typical on request', (tester) async {
+    final store = await pump(tester, bikeId: 'mtb');
+    final kindTile = find.byKey(const Key('bikeKindTile'));
+    final weightTile = find.byKey(const Key('bikeWeightTile'));
+    await tester.scrollUntilVisible(weightTile, 200);
+    expect(
+        find.descendant(
+            of: kindTile,
+            matching: find.text(
+                'Gravel / trekking — sitting a bit up, wider tyres')),
+        findsOneWidget);
+    expect(
+        find.descendant(
+            of: weightTile,
+            matching:
+                find.text('12 kg (typical) — with bags, bottles and lock')),
+        findsOneWidget);
+
+    await tester.tap(kindTile);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('bikeKind_mtb')));
+    await tester.pumpAndSettle();
+    expect(saved(await store.load(), 'mtb').settings!.kind, BikeKind.mtb);
+    expect(find.text('14 kg (typical) — with bags, bottles and lock'),
+        findsOneWidget);
+
+    await tester.tap(weightTile);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('bikeWeightField')), '13,4');
+    await tester.tap(find.byKey(const Key('bikeWeightFieldSave')));
+    await tester.pumpAndSettle();
+    expect(saved(await store.load(), 'mtb').settings!.weightKg, 13.4);
+    expect(find.text('13 kg — with bags, bottles and lock'), findsOneWidget);
+    // The other bike is untouched.
+    expect(saved(await store.load(), 'road').settings, isNull);
+
+    await tester.tap(weightTile);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('bikeWeightFieldReset')));
+    await tester.pumpAndSettle();
+    expect(saved(await store.load(), 'mtb').settings!.weightKg, isNull);
+    expect(find.text('14 kg (typical) — with bags, bottles and lock'),
+        findsOneWidget);
   });
 
   testWidgets('a bike that no longer exists', (tester) async {

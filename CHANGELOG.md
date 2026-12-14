@@ -8,6 +8,35 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-14
+
+### Added
+- A POWER home tile with an estimate of what you're putting into the pedals, for riders
+  without a power meter (add "Power (estimated)" in the layout editor). It reckons from
+  your speed, the gradient (the followed route's where you're on one, else from the GPS
+  heights while recording), the wind (from the TEMP and WIND tiles' weather request, at
+  your height above the road) and the weight of you and your bike. Rounded to 5 W and
+  averaged over a few seconds; 0 W when rolling downhill. With a power meter linked, the
+  tile shows the meter's reading instead.
+- Tap the tile for what the estimate is made of: watts for climbing, air, rolling, speeding
+  up, and chain and gears, plus the speed, gradient and wind it used. You can set your
+  weight from there and open the bike's settings.
+- Your weight (Settings → Bikes, 75 kg until set; stays on this phone). Each bike also has
+  a kind (road bike, gravel / trekking, mountain bike, city / upright, e-bike — on an
+  e-bike the estimate is you and the motor together), which sets how much air and rolling
+  resistance the estimate counts, and a weight ("Typical" for its kind until set). Both are under "Power estimate" in the bike's settings and sync with the
+  other bike settings.
+- A Power section on a ride's Stats tab: the average while moving, the work in kJ and about
+  the same in kcal burnt, and what it went into (air, climbing, rolling, speeding up). It
+  uses the ride's bike, the gradient from its heights and, with "Weather for rides" on,
+  the wind along the way. With a power meter on the ride, its average is shown beside the
+  estimate. Car or train rides, and anything faster than anyone pedals, get no estimate;
+  a short GPS glitch is left out of it.
+
+### Fixed
+- The WIND tile's description in the layout editor now matches its colours: the more of
+  the wind is in your face, the redder; the more is from behind, the greener.
+
 ## [0.27.0] - 2026-12-14
 
 ### Added
@@ -1044,7 +1073,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/orgi/cycle/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/orgi/cycle/compare/v0.26.1...v0.27.0
 [0.26.1]: https://github.com/orgi/cycle/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/orgi/cycle/compare/v0.25.0...v0.26.0

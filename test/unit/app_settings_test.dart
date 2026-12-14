@@ -133,6 +133,20 @@ void main() {
     expect(on == d, isFalse);
   });
 
+  test('the rider\'s weight: 75 kg until set, round trip, silly values '
+      'ignored', () {
+    const d = AppSettings();
+    expect(d.riderWeightKg, kDefaultRiderWeightKg);
+    final set = d.copyWith(riderWeightKg: 68.5);
+    expect(set.toJson()['rider_weight_kg'], 68.5);
+    expect(AppSettings.fromJson(set.toJson()), set);
+    expect(set == d, isFalse);
+    expect(AppSettings.fromJson(const {'rider_weight_kg': 5}).riderWeightKg,
+        kDefaultRiderWeightKg);
+    expect(AppSettings.fromJson(const {'rider_weight_kg': 'heavy'})
+        .riderWeightKg, kDefaultRiderWeightKg);
+  });
+
   test('snow on the radar: on by default, round trip', () {
     const d = AppSettings();
     expect(d.radarSnow, isTrue);

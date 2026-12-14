@@ -230,6 +230,8 @@ void main() {
     await tester.pumpAndSettle();
     final tile = find.byKey(const Key('rideWeatherSwitch'));
     await tester.scrollUntilVisible(tile, 200);
+    await tester.ensureVisible(tile); // wholly, so a tap hits it
+    await tester.pumpAndSettle();
     expect(tester.widget<SwitchListTile>(tile).value, isFalse);
     expect(
         find.descendant(
@@ -244,6 +246,32 @@ void main() {
             of: tile,
             matching: find.textContaining(
                 '12 rides still to get their weather (while Radl is open)')),
+        findsOneWidget);
+  });
+
+  testWidgets('your weight, for the power estimate: 75 kg until set',
+      (tester) async {
+    final store = FakeSettingsStore();
+    await pumpSettings(tester, store);
+    final tile = find.byKey(const Key('riderWeightTile'));
+    await tester.scrollUntilVisible(tile, 200);
+    await tester.ensureVisible(tile);
+    await tester.pumpAndSettle();
+    expect(
+        find.descendant(
+            of: tile,
+            matching: find.text(
+                "75 kg — for the POWER tile's estimate, with the bike's")),
+        findsOneWidget);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('riderWeightField')), '81');
+    await tester.tap(find.byKey(const Key('riderWeightFieldSave')));
+    await tester.pumpAndSettle();
+    expect((await store.load()).riderWeightKg, 81);
+    expect(
+        find.descendant(
+            of: tile, matching: find.textContaining('81 kg — for the POWER')),
         findsOneWidget);
   });
 

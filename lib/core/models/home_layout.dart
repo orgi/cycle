@@ -15,15 +15,22 @@ enum HomeTile {
   heartRate('hr', 'HR', 'Heart rate', 'From a heart-rate sensor'),
   cadence('cad', 'CAD', 'Cadence', 'From a cadence sensor'),
   power('pwr', 'PWR', 'Power', 'From a power meter'),
+  estPower('est_power', 'POWER', 'Power (estimated)',
+      'Roughly what you put in, from your speed, the gradient, the wind '
+          '(from Open-Meteo, gets your area, about 2 km) and your and the '
+          'bike\'s weight (Settings) — give or take 20 % or more. A power '
+          'meter\'s reading instead while one is linked. Tap: what it\'s '
+          'made of'),
   chain('chain', 'CHAIN', 'Chain',
       'Since waxing, and Σ in total, of the chain on the bike. Tap: chains'),
   temperature('temp', 'TEMP', 'Temperature',
       'Air temperature where you are, from Open-Meteo (gets your area, '
           'about 2 km). Tap: details'),
   wind('wind', 'WIND', 'Wind',
-      'Where the wind hits you from: red against you, amber from the side, '
-          'green from behind; the arrow shows where it blows. From '
-          'Open-Meteo (gets your area, about 2 km). Tap: details'),
+      'The wind where you are; the arrow shows where it blows. Riding, the '
+          'more of it into your face the redder, the more from behind the '
+          'greener. From Open-Meteo (gets your area, about 2 km). Tap: '
+          'details'),
   tempWind('temp_wind', 'TEMP/WIND', 'Temperature + wind',
       'TEMP with the wind small beside its label: its arrow and speed, '
           'coloured by where it hits you from. From Open-Meteo (gets your '

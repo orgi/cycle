@@ -1,8 +1,12 @@
+import 'bike_kind.dart';
 import 'home_layout.dart';
 
 /// Looks up the settings of the bike a ride was recorded on, by its
 /// `bikeProfileId` (null = the active bike; `bikeSettingsLookupProvider`).
 typedef BikeSettingsLookup = BikeSettings Function(String? bikeProfileId);
+
+/// The bike weights the setting takes (kg).
+const double kMinBikeWeightKg = 3, kMaxBikeWeightKg = 80;
 
 /// The settings that belong to a bike rather than to the rider or the phone:
 /// its wheel size, how a ride on it pauses and starts by itself, and what the
@@ -18,6 +22,8 @@ class BikeSettings {
     this.autoStartEnabled = false,
     this.autoStartSpeedKmh = 8.0,
     this.homeLayout = HomeLayout.standard,
+    this.kind = BikeKind.fallback,
+    this.weightKg,
   });
 
   /// Wheel circumference used to derive speed from a BLE CSC sensor.
@@ -41,6 +47,16 @@ class BikeSettings {
   /// The home screen's tiles for this bike (edited on the home screen).
   final HomeLayout homeLayout;
 
+  /// What kind of bike it is: its riding position and tyres, for the power
+  /// estimate.
+  final BikeKind kind;
+
+  /// The bike's weight (kg); null = not set, the [kind]'s typical one
+  /// ([effectiveWeightKg]).
+  final double? weightKg;
+
+  double get effectiveWeightKg => weightKg ?? kind.weightKg;
+
   /// [autoPauseSpeedKmh] in m/s, as `RideMetricsAccumulator` takes it.
   double get autoPauseThresholdMps => autoPauseSpeedKmh / 3.6;
 
@@ -51,6 +67,9 @@ class BikeSettings {
     bool? autoStartEnabled,
     double? autoStartSpeedKmh,
     HomeLayout? homeLayout,
+    BikeKind? kind,
+    double? weightKg,
+    bool clearWeight = false,
   }) =>
       BikeSettings(
         wheelCircumferenceMeters:
@@ -60,6 +79,8 @@ class BikeSettings {
         autoStartEnabled: autoStartEnabled ?? this.autoStartEnabled,
         autoStartSpeedKmh: autoStartSpeedKmh ?? this.autoStartSpeedKmh,
         homeLayout: homeLayout ?? this.homeLayout,
+        kind: kind ?? this.kind,
+        weightKg: clearWeight ? null : weightKg ?? this.weightKg,
       );
 
   /// The same keys the app-wide settings used before these moved to the bike
@@ -74,6 +95,8 @@ class BikeSettings {
         'auto_start_kmh': autoStartSpeedKmh,
         if (homeLayout != HomeLayout.standard)
           'home_layout': homeLayout.toJson(),
+        if (kind != BikeKind.fallback) 'kind': kind.id,
+        if (weightKg != null) 'weight_kg': weightKg,
       };
 
   /// Missing or garbage fields fall back to the defaults.
@@ -88,6 +111,8 @@ class BikeSettings {
             ? HomeLayout.fromJson(
                 (json['home_layout'] as Map).cast<String, dynamic>())
             : HomeLayout.standard,
+        kind: BikeKind.fromId(json['kind']) ?? BikeKind.fallback,
+        weightKg: _weight(json['weight_kg']),
       );
 
   static double? _positive(Object? v) =>
@@ -95,6 +120,10 @@ class BikeSettings {
   static double? _nonNegative(Object? v) =>
       v is num && v >= 0 ? v.toDouble() : null;
   static bool? _bool(Object? v) => v is bool ? v : null;
+  static double? _weight(Object? v) =>
+      v is num && v >= kMinBikeWeightKg && v <= kMaxBikeWeightKg
+          ? v.toDouble()
+          : null;
 
   @override
   bool operator ==(Object other) =>
@@ -104,11 +133,14 @@ class BikeSettings {
       other.autoPauseSpeedKmh == autoPauseSpeedKmh &&
       other.autoStartEnabled == autoStartEnabled &&
       other.autoStartSpeedKmh == autoStartSpeedKmh &&
-      other.homeLayout == homeLayout;
+      other.homeLayout == homeLayout &&
+      other.kind == kind &&
+      other.weightKg == weightKg;
 
   @override
   int get hashCode => Object.hash(wheelCircumferenceMeters, autoPauseEnabled,
-      autoPauseSpeedKmh, autoStartEnabled, autoStartSpeedKmh, homeLayout);
+      autoPauseSpeedKmh, autoStartEnabled, autoStartSpeedKmh, homeLayout,
+      kind, weightKg);
 
   @override
   String toString() => 'BikeSettings(${toJson()})';

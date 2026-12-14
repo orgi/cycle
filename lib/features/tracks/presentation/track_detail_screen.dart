@@ -19,6 +19,7 @@ import '../application/track_providers.dart';
 import '../application/track_repair.dart';
 import 'widgets/ride_elevation_chart.dart';
 import 'widgets/ride_map.dart';
+import 'widgets/ride_power_card.dart';
 import 'widgets/ride_weather_card.dart';
 import 'widgets/track_segments.dart';
 
@@ -343,6 +344,8 @@ class _StatsTab extends StatelessWidget {
           ),
           const SizedBox(height: 8),
         ],
+        if (points.length >= 2)
+          RidePowerCard(track: track, points: points),
         if (points.length >= 2)
           RideWeatherCard(trackId: track.id, points: points),
       ],

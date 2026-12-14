@@ -1,3 +1,4 @@
+import 'package:cycle/core/models/bike_kind.dart';
 import 'package:cycle/core/models/bike_profile.dart';
 import 'package:cycle/core/models/bike_settings.dart';
 import 'package:cycle/core/services/bike_profiles/bike_profiles_state.dart';
@@ -31,6 +32,29 @@ void main() {
 
     test('JSON round-trips', () {
       expect(BikeSettings.fromJson(custom.toJson()), custom);
+    });
+
+    test('kind and weight for the power estimate: the middle kind and its '
+        'typical weight until set; round trip; only written once set', () {
+      const d = BikeSettings();
+      expect(d.kind, BikeKind.fallback);
+      expect(d.weightKg, isNull);
+      expect(d.effectiveWeightKg, BikeKind.fallback.weightKg);
+      expect(d.toJson().containsKey('kind'), isFalse);
+      expect(d.toJson().containsKey('weight_kg'), isFalse);
+
+      final road = d.copyWith(kind: BikeKind.road);
+      expect(road.effectiveWeightKg, BikeKind.road.weightKg);
+      final weighed = road.copyWith(weightKg: 8.2);
+      expect(weighed.effectiveWeightKg, 8.2);
+      expect(BikeSettings.fromJson(weighed.toJson()), weighed);
+      expect(weighed.copyWith(clearWeight: true).weightKg, isNull);
+      expect(weighed, isNot(road));
+
+      // An unknown kind (a newer app's) or a silly weight: the defaults.
+      expect(
+          BikeSettings.fromJson(const {'kind': 'tandem', 'weight_kg': 900}),
+          const BikeSettings());
     });
 
     test('missing or garbage fields fall back to the defaults', () {
