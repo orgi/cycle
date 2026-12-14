@@ -1,5 +1,6 @@
 import 'package:cycle/core/metrics/power_estimate.dart';
 import 'package:cycle/core/models/bike_kind.dart';
+import 'package:cycle/core/models/bike_tyre.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _kmh25 = 25 / 3.6;
@@ -181,5 +182,35 @@ void main() {
     expect(BikeKind.fromId('unicycle'), isNull);
     expect(BikeKind.road.cdaM2, lessThan(BikeKind.fallback.cdaM2));
     expect(BikeKind.city.cdaM2, greaterThan(BikeKind.fallback.cdaM2));
+    // The handlebar: a drop bar (gravel) pushes less air than a flat one.
+    expect(BikeKind.gravel.cdaM2, lessThan(BikeKind.trekking.cdaM2));
+    expect(BikeKind.fallback, BikeKind.gravel,
+        reason: 'what "Gravel / trekking" (stored as no kind) reads as');
+  });
+
+  test('tyres: stored by id, rolling resistance from race to spikes', () {
+    for (final t in BikeTyre.values) {
+      expect(BikeTyre.fromId(t.id), t);
+    }
+    expect(BikeTyre.fromId('tubular'), isNull);
+    // Listed from the fastest to the slowest.
+    for (var i = 1; i < BikeTyre.values.length; i++) {
+      expect(BikeTyre.values[i].crr,
+          greaterThan(BikeTyre.values[i - 1].crr));
+    }
+    // Spikes roll with several times a race tyre's resistance; all-season
+    // tyres are the road bike's typical ones.
+    expect(BikeTyre.studded.crr, greaterThan(3 * BikeTyre.race.crr));
+    expect(BikeTyre.allSeason.crr, BikeKind.road.crr);
+    // On the flat at 25 km/h with 85 kg: spikes cost ~55 W more than race
+    // tyres (rolling only; the air is the same).
+    double rolling(BikeTyre t) => powerParts(
+          speedMps: 25 / 3.6,
+          massKg: 85,
+          cdaM2: BikeKind.gravel.cdaM2,
+          crr: t.crr,
+        ).rollingW;
+    expect(rolling(BikeTyre.studded) - rolling(BikeTyre.race),
+        closeTo(55, 5));
   });
 }

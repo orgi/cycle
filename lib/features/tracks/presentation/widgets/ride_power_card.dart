@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/db/database.dart';
 import '../../../../core/metrics/ride_power.dart';
 import '../../../../core/models/bike_kind.dart';
+import '../../../../core/models/bike_tyre.dart';
 import '../../../power/presentation/power_dialogs.dart';
 import '../../../settings/application/bike_profile_providers.dart';
 import '../../../settings/application/settings_providers.dart';
@@ -40,15 +41,16 @@ class _RidePowerCardState extends ConsumerState<RidePowerCard> {
     final bike =
         ref.watch(bikeSettingsLookupProvider)(widget.track.bikeProfileId);
     final rider = settings.riderWeightKg;
-    final inputs = (weather, rider, bike.kind, bike.effectiveWeightKg);
+    final inputs =
+        (weather, rider, bike.kind, bike.tyre, bike.effectiveWeightKg);
     if (!identical(_points, widget.points) || inputs != _inputs) {
       _points = widget.points;
       _inputs = inputs;
       _power = ridePowerOf(
         rideSamplesOf(widget.points),
         massKg: rider + bike.effectiveWeightKg,
-        cdaM2: bike.kind.cdaM2,
-        crr: bike.kind.crr,
+        cdaM2: bike.cdaM2,
+        crr: bike.crr,
         weather: weather,
       );
       _metered = meteredAvgWatts(widget.points
@@ -76,6 +78,7 @@ class _RidePowerCardState extends ConsumerState<RidePowerCard> {
       bikeKg: bike.effectiveWeightKg,
       bikeWeightTypical: bike.weightKg == null,
       kind: bike.kind,
+      tyre: bike.tyre,
       weightText: (kg) => formatWeight(kg, settings.units),
     );
   }
@@ -91,6 +94,7 @@ class RidePowerView extends StatelessWidget {
     required this.bikeWeightTypical,
     required this.kind,
     required this.weightText,
+    this.tyre,
     this.meteredWatts,
     this.meteredMaxWatts,
   });
@@ -104,6 +108,9 @@ class RidePowerView extends StatelessWidget {
   final double bikeKg;
   final bool bikeWeightTypical;
   final BikeKind kind;
+
+  /// The bike's tyres; null = the [kind]'s typical ones.
+  final BikeTyre? tyre;
   final String Function(double kg) weightText;
 
   @override
@@ -131,7 +138,8 @@ class RidePowerView extends StatelessWidget {
           ].join(' · ')}';
     final made = [
       'You ${weightText(riderKg)} + bike ${weightText(bikeKg)}'
-          '${bikeWeightTypical ? ' (typical)' : ''}, ${kind.label.toLowerCase()}',
+          '${bikeWeightTypical ? ' (typical)' : ''}, ${kind.label.toLowerCase()}'
+          '${tyre == null ? '' : ', ${tyre!.phrase}'}',
       p.withGrade ? 'gradient from the GPS heights' : 'no heights: flat',
       p.withWind ? 'the ride\'s wind' : 'no wind (no weather for this ride)',
     ].join(' · ');

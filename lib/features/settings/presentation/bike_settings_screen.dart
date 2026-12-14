@@ -173,6 +173,16 @@ class BikeSettingsScreen extends ConsumerWidget {
             onTap: () => pickBikeKind(context, settings, save),
           ),
           ListTile(
+            key: const Key('bikeTyreTile'),
+            title: const Text('Tyres'),
+            subtitle: Text(settings.tyre == null
+                ? 'Typical for a ${settings.kind.label.toLowerCase()}'
+                : '${settings.tyre!.label} — '
+                    '${settings.tyre!.description}'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => pickBikeTyre(context, settings, save),
+          ),
+          ListTile(
             key: const Key('bikeWeightTile'),
             title: const Text('Weight'),
             subtitle: Text(

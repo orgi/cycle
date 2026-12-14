@@ -4,6 +4,7 @@ import 'package:cycle/app.dart';
 import 'package:cycle/core/db/database.dart';
 import 'package:cycle/core/metrics/power_estimate.dart';
 import 'package:cycle/core/models/bike_kind.dart';
+import 'package:cycle/core/models/bike_tyre.dart';
 import 'package:cycle/core/models/geo_sample.dart';
 import 'package:cycle/core/models/home_layout.dart';
 import 'package:cycle/core/services/recording_foreground_service.dart';
@@ -26,7 +27,8 @@ import 'package:material_ui/material_ui.dart';
 import '../test/support/fakes.dart';
 
 /// The power estimate on the real app: the rider's weight in Settings, the
-/// bike's kind and weight in its settings, the POWER tile added in the
+/// bike's kind, tyres (spikes: they roll ~40 W harder here than the kind's
+/// typical tyres, well outside the tolerance) and weight in its settings, the POWER tile added in the
 /// editor; a ride up a 5 % hill into an easterly (the wind from an
 /// Open-Meteo-shaped answer through the real client), the tile and its sheet
 /// showing what it's made of; back down with the wind, 0 W; the ride's
@@ -116,7 +118,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Settings → Bikes: your weight, then the bike's kind and weight.
+    // Settings → Bikes: your weight, then the bike's kind, tyres and weight.
     await tester.tap(find.byKey(const Key('openSettingsButton')));
     await tester.pumpAndSettle();
     await tapVisible(tester, find.byKey(const Key('riderWeightTile')));
@@ -124,13 +126,21 @@ void main() {
     expect((await settings.load()).riderWeightKg, 80);
     await tapVisible(tester, find.byKey(const Key('activeBikeSettingsTile')));
     await tapVisible(tester, find.byKey(const Key('bikeKindTile')));
-    await tester.tap(find.byKey(const Key('bikeKind_road')));
+    await tester.tap(find.byKey(const Key('bikeKind_trekking')));
     await tester.pumpAndSettle();
+    await tapVisible(tester, find.byKey(const Key('bikeTyreTile')));
+    // The last option: the dialog scrolls on the small emulator.
+    await tester.ensureVisible(find.byKey(const Key('bikeTyre_studded')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('bikeTyre_studded')));
+    await tester.pumpAndSettle();
+    expect(find.text('Spikes — Studded winter tyres'), findsOneWidget);
     await tapVisible(tester, find.byKey(const Key('bikeWeightTile')));
-    await enterWeight(tester, 'bikeWeightField', '9');
+    await enterWeight(tester, 'bikeWeightField', '13');
     final bike = (await bikes.load()).profiles.single.settings!;
-    expect(bike.kind, BikeKind.road);
-    expect(bike.weightKg, 9);
+    expect(bike.kind, BikeKind.trekking);
+    expect(bike.tyre, BikeTyre.studded);
+    expect(bike.weightKg, 13);
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.pageBack();
@@ -190,15 +200,17 @@ void main() {
     await waitFor(tester, () => requests.isNotEmpty);
     await ride(7, 6, dz: 0.35); // a few fixes with the wind known
     expect(requests, hasLength(1)); // the TEMP/WIND tiles' request
-    final want = powerParts(
-      speedMps: 7,
-      massKg: 89,
-      cdaM2: BikeKind.road.cdaM2,
-      crr: BikeKind.road.crr,
-      gradePercent: 5,
-      headwindMps: 25.2 / 3.6 * kWindAtRider,
-      densityKgM3: airDensity(temperatureC: 11, altitudeMeters: height),
-    ).pedalW; // ~510 W
+    double model(double crr) => powerParts(
+          speedMps: 7,
+          massKg: 93,
+          cdaM2: BikeKind.trekking.cdaM2,
+          crr: crr,
+          gradePercent: 5,
+          headwindMps: 25.2 / 3.6 * kWindAtRider,
+          densityKgM3: airDensity(temperatureC: 11, altitudeMeters: height),
+        ).pedalW;
+    final want = model(BikeTyre.studded.crr); // ~630 W
+    expect(want - model(BikeKind.trekking.crr), greaterThan(30));
     expect(double.parse(shown()), closeTo(want, 12));
     expect(find.descendant(of: power, matching: find.text('est.')),
         findsOneWidget);
@@ -213,7 +225,8 @@ void main() {
     expect(find.textContaining('14 km/h of wind against you at your height'),
         findsOneWidget);
     expect(find.text('You: 80 kg'), findsOneWidget);
-    expect(find.text('Bike: Road bike, 9 kg'), findsOneWidget);
+    expect(find.text('Bike: Trekking / fitness, spiked tyres, 13 kg'),
+        findsOneWidget);
     // (On the small emulator the sheet covers nearly the whole screen.)
     Navigator.of(tester.element(find.byType(PowerInfoSheet))).pop();
     await tester.pumpAndSettle();
@@ -252,7 +265,8 @@ void main() {
     expect(text('ridePowerInto'), contains('climbing'));
     expect(
         text('ridePowerMade'),
-        startsWith('You 80 kg + bike 9 kg, road bike · gradient from the GPS '
-            'heights · no wind (no weather for this ride).'));
+        startsWith('You 80 kg + bike 13 kg, trekking / fitness, spiked tyres · '
+            'gradient from the GPS heights · no wind (no weather for this '
+            'ride).'));
   });
 }

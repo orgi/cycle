@@ -130,11 +130,12 @@ class PowerInfoSheet extends ConsumerWidget {
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.pedal_bike),
                 title: Text('Bike: ${bike.kind.label}, '
+                    '${bike.tyre?.phrase ?? 'typical tyres'}, '
                     '${formatWeight(bike.effectiveWeightKg, units)}'
                     '${bike.weightKg == null ? ' (typical)' : ''}'),
                 subtitle: Text(
-                    'Drag area ${bike.kind.cdaM2.toStringAsFixed(2)} m², '
-                    'rolling resistance ${bike.kind.crr.toStringAsFixed(4)}'
+                    'Drag area ${bike.cdaM2.toStringAsFixed(2)} m², '
+                    'rolling resistance ${bike.crr.toStringAsFixed(4)}'
                     '${inputs == null ? '' : ', air '
                         '${inputs.densityKgM3.toStringAsFixed(2)} kg/m³'}'),
                 trailing: const Icon(Icons.chevron_right),
@@ -151,7 +152,8 @@ class PowerInfoSheet extends ConsumerWidget {
                 'wind near the road is taken as '
                 '${(kWindAtRider * 100).round()} % of the weather model\'s '
                 'wind 10 m up, and drag area and rolling resistance are '
-                'typical values for the kind of bike, not yours. Averaged '
+                'typical values for the kind of bike and tyres, not yours '
+                'measured. Averaged '
                 'over the last few seconds. Nothing is sent for it beyond '
                 'the TEMP and WIND tiles\' weather request.',
                 style: theme.textTheme.bodySmall,

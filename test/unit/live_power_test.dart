@@ -1,5 +1,6 @@
 import 'package:cycle/core/metrics/power_estimate.dart';
 import 'package:cycle/core/models/bike_kind.dart';
+import 'package:cycle/core/models/bike_tyre.dart';
 import 'package:cycle/core/models/bike_settings.dart';
 import 'package:cycle/core/models/ride_metrics.dart';
 import 'package:cycle/core/weather/open_meteo.dart';
@@ -95,12 +96,13 @@ void main() {
   }
 
   double model({double grade = 0, double headwind = 0, double mass = 85,
-          BikeKind kind = BikeKind.road, double density = 1.225}) =>
+          BikeKind kind = BikeKind.road, BikeTyre? tyre,
+          double density = 1.225}) =>
       powerParts(
         speedMps: _kmh25,
         massKg: mass,
         cdaM2: kind.cdaM2,
-        crr: kind.crr,
+        crr: tyre?.crr ?? kind.crr,
         gradePercent: grade,
         headwindMps: headwind,
         densityKgM3: density,
@@ -168,5 +170,18 @@ void main() {
     expect(e.watts,
         closeTo(model(mass: 75 + BikeKind.city.weightKg, kind: BikeKind.city),
             0.5));
+  });
+
+  test('the bike\'s tyres decide the rolling resistance', () async {
+    await make();
+    c.read(_bike.notifier).set(const BikeSettings(
+        kind: BikeKind.gravel, weightKg: 10, tyre: BikeTyre.studded));
+    ride(8);
+    final e = c.read(livePowerProvider)!;
+    expect(e.inputs.crr, BikeTyre.studded.crr);
+    expect(e.inputs.cdaM2, BikeKind.gravel.cdaM2);
+    expect(e.watts,
+        closeTo(model(kind: BikeKind.gravel, tyre: BikeTyre.studded), 0.5));
+    expect(e.watts, greaterThan(model(kind: BikeKind.gravel) + 30));
   });
 }

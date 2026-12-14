@@ -1,6 +1,7 @@
 import 'package:cycle/core/models/bike_kind.dart';
 import 'package:cycle/core/models/bike_profile.dart';
 import 'package:cycle/core/models/bike_settings.dart';
+import 'package:cycle/core/models/bike_tyre.dart';
 import 'package:cycle/core/models/home_layout.dart';
 import 'package:cycle/core/services/bike_profiles/bike_profiles_state.dart';
 import 'package:cycle/core/services/settings/app_settings.dart';
@@ -181,23 +182,29 @@ void main() {
     );
   });
 
-  testWidgets('power estimate: the kind of bike, and its weight — typical '
-      'for the kind until set, back to typical on request', (tester) async {
+  testWidgets('power estimate: the kind of bike, its tyres and its weight — '
+      'typical for the kind until set, back to typical on request',
+      (tester) async {
     final store = await pump(tester, bikeId: 'mtb');
     final kindTile = find.byKey(const Key('bikeKindTile'));
+    final tyreTile = find.byKey(const Key('bikeTyreTile'));
     final weightTile = find.byKey(const Key('bikeWeightTile'));
     await tester.scrollUntilVisible(weightTile, 200);
     expect(
         find.descendant(
             of: kindTile,
             matching: find.text(
-                'Gravel / trekking — sitting a bit up, wider tyres')),
+                'Gravel bike — drop bar, sitting a bit up, wider tyres')),
+        findsOneWidget);
+    expect(
+        find.descendant(
+            of: tyreTile, matching: find.text('Typical for a gravel bike')),
         findsOneWidget);
     expect(
         find.descendant(
             of: weightTile,
             matching:
-                find.text('12 kg (typical) — with bags, bottles and lock')),
+                find.text('10 kg (typical) — with bags, bottles and lock')),
         findsOneWidget);
 
     await tester.tap(kindTile);
@@ -207,6 +214,28 @@ void main() {
     expect(saved(await store.load(), 'mtb').settings!.kind, BikeKind.mtb);
     expect(find.text('14 kg (typical) — with bags, bottles and lock'),
         findsOneWidget);
+    expect(find.text('Typical for a mountain bike'), findsOneWidget);
+
+    // Spikes for the winter: their rolling resistance from now on.
+    await tester.tap(tyreTile);
+    await tester.pumpAndSettle();
+    expect(find.text('What a mountain bike usually has'), findsOneWidget);
+    // The last of seven: the dialog scrolls on a small screen.
+    await tester.ensureVisible(find.byKey(const Key('bikeTyre_studded')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('bikeTyre_studded')));
+    await tester.pumpAndSettle();
+    expect(saved(await store.load(), 'mtb').settings!.tyre, BikeTyre.studded);
+    expect(saved(await store.load(), 'mtb').settings!.crr,
+        BikeTyre.studded.crr);
+    expect(find.text('Spikes — Studded winter tyres'), findsOneWidget);
+    // Back to the kind's typical tyres.
+    await tester.tap(tyreTile);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('bikeTyre_typical')));
+    await tester.pumpAndSettle();
+    expect(saved(await store.load(), 'mtb').settings!.tyre, isNull);
+    expect(find.text('Typical for a mountain bike'), findsOneWidget);
 
     await tester.tap(weightTile);
     await tester.pumpAndSettle();

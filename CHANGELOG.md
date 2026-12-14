@@ -8,6 +8,22 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-14
+
+### Added
+- Tyres for the power estimate: each bike's settings have a "Tyres" choice (race,
+  all-season, gravel, touring, knobbly or spikes). How hard a bike rolls depends on its
+  tyres far more than on the kind of bike: spikes roll with almost four times a race tyre's
+  resistance, about 55 W more at 25 km/h. Until set, a bike has its kind's typical tyres.
+- Gravel and trekking bikes are two kinds now: a gravel bike (drop bar) pushes less air
+  than a trekking or fitness bike (flat bar). A bike that was "Gravel / trekking" is a
+  gravel bike now — pick "Trekking / fitness" for a flat-bar bike.
+
+### Fixed
+- A phone with an older Radl could undo a bike setting it doesn't know yet (such as the
+  new tyres, or a newer home-screen tile) on every phone through sync. The full copy of a
+  bike's settings now wins over the one the older app wrote back.
+
 ## [0.29.1] - 2026-12-14
 
 ### Fixed
@@ -1103,7 +1119,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.29.1...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/orgi/cycle/compare/v0.29.1...v0.30.0
 [0.29.1]: https://github.com/orgi/cycle/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/orgi/cycle/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/orgi/cycle/compare/v0.27.0...v0.28.0

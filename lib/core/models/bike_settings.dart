@@ -1,4 +1,5 @@
 import 'bike_kind.dart';
+import 'bike_tyre.dart';
 import 'home_layout.dart';
 
 /// Looks up the settings of the bike a ride was recorded on, by its
@@ -24,6 +25,7 @@ class BikeSettings {
     this.homeLayout = HomeLayout.standard,
     this.kind = BikeKind.fallback,
     this.weightKg,
+    this.tyre,
   });
 
   /// Wheel circumference used to derive speed from a BLE CSC sensor.
@@ -47,7 +49,7 @@ class BikeSettings {
   /// The home screen's tiles for this bike (edited on the home screen).
   final HomeLayout homeLayout;
 
-  /// What kind of bike it is: its riding position and tyres, for the power
+  /// What kind of bike it is: its riding position and usual tyres, for the power
   /// estimate.
   final BikeKind kind;
 
@@ -56,6 +58,16 @@ class BikeSettings {
   final double? weightKg;
 
   double get effectiveWeightKg => weightKg ?? kind.weightKg;
+
+  /// The bike's tyres; null = not set, the [kind]'s typical ones ([crr]).
+  final BikeTyre? tyre;
+
+  /// The power estimate's rolling resistance: the [tyre]'s, else the
+  /// [kind]'s typical one.
+  double get crr => tyre?.crr ?? kind.crr;
+
+  /// The power estimate's drag area (the [kind]'s).
+  double get cdaM2 => kind.cdaM2;
 
   /// [autoPauseSpeedKmh] in m/s, as `RideMetricsAccumulator` takes it.
   double get autoPauseThresholdMps => autoPauseSpeedKmh / 3.6;
@@ -70,6 +82,8 @@ class BikeSettings {
     BikeKind? kind,
     double? weightKg,
     bool clearWeight = false,
+    BikeTyre? tyre,
+    bool clearTyre = false,
   }) =>
       BikeSettings(
         wheelCircumferenceMeters:
@@ -81,6 +95,7 @@ class BikeSettings {
         homeLayout: homeLayout ?? this.homeLayout,
         kind: kind ?? this.kind,
         weightKg: clearWeight ? null : weightKg ?? this.weightKg,
+        tyre: clearTyre ? null : tyre ?? this.tyre,
       );
 
   /// The same keys the app-wide settings used before these moved to the bike
@@ -97,6 +112,7 @@ class BikeSettings {
           'home_layout': homeLayout.toJson(),
         if (kind != BikeKind.fallback) 'kind': kind.id,
         if (weightKg != null) 'weight_kg': weightKg,
+        if (tyre != null) 'tyre': tyre!.id,
       };
 
   /// Missing or garbage fields fall back to the defaults.
@@ -113,6 +129,7 @@ class BikeSettings {
             : HomeLayout.standard,
         kind: BikeKind.fromId(json['kind']) ?? BikeKind.fallback,
         weightKg: _weight(json['weight_kg']),
+        tyre: BikeTyre.fromId(json['tyre']),
       );
 
   static double? _positive(Object? v) =>
@@ -135,12 +152,13 @@ class BikeSettings {
       other.autoStartSpeedKmh == autoStartSpeedKmh &&
       other.homeLayout == homeLayout &&
       other.kind == kind &&
-      other.weightKg == weightKg;
+      other.weightKg == weightKg &&
+      other.tyre == tyre;
 
   @override
   int get hashCode => Object.hash(wheelCircumferenceMeters, autoPauseEnabled,
       autoPauseSpeedKmh, autoStartEnabled, autoStartSpeedKmh, homeLayout,
-      kind, weightKg);
+      kind, weightKg, tyre);
 
   @override
   String toString() => 'BikeSettings(${toJson()})';

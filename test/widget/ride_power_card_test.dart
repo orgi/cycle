@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:cycle/core/metrics/power_estimate.dart';
 import 'package:cycle/core/metrics/ride_power.dart';
 import 'package:cycle/core/models/bike_kind.dart';
+import 'package:cycle/core/models/bike_tyre.dart';
 import 'package:cycle/core/models/bike_profile.dart';
 import 'package:cycle/core/models/bike_settings.dart';
 import 'package:cycle/core/services/bike_profiles/bike_profiles_state.dart';
@@ -114,12 +115,13 @@ void main() {
   String text(WidgetTester tester, String key) =>
       tester.widget<Text>(find.byKey(Key(key))).data!;
 
-  double flat(double mass, BikeKind kind, {double headwind = 0}) =>
+  double flat(double mass, BikeKind kind,
+          {double headwind = 0, BikeTyre? tyre}) =>
       powerParts(
         speedMps: 25 / 3.6,
         massKg: mass,
         cdaM2: kind.cdaM2,
-        crr: kind.crr,
+        crr: tyre?.crr ?? kind.crr,
         headwindMps: headwind,
         densityKgM3: airDensity(temperatureC: 15, altitudeMeters: 500),
       ).pedalW;
@@ -169,6 +171,20 @@ void main() {
     expect(text(tester, 'ridePowerAverage'),
         '~${(want / 5).round() * 5} W on average while moving');
     expect(text(tester, 'ridePowerMade'), contains('the ride\'s wind'));
+  });
+
+  testWidgets('the ride\'s bike\'s tyres: spikes roll harder, and say so',
+      (tester) async {
+    final points = ride([10000]);
+    await pump(tester, points,
+        bike: const BikeSettings(
+            kind: BikeKind.gravel, weightKg: 10, tyre: BikeTyre.studded));
+    final w = flat(85, BikeKind.gravel, tyre: BikeTyre.studded);
+    expect(w, greaterThan(flat(85, BikeKind.gravel) + 30));
+    expect(text(tester, 'ridePowerAverage'),
+        '~${(w / 5).round() * 5} W on average while moving');
+    expect(text(tester, 'ridePowerMade'),
+        startsWith('You 75 kg + bike 10 kg, gravel bike, spiked tyres · '));
   });
 
   testWidgets('the bike\'s typical weight, in lb with imperial units',

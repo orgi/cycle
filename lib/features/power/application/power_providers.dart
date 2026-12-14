@@ -50,8 +50,8 @@ class LivePowerController extends Notifier<PowerEstimate?> {
       PowerInputs(
         speedMps: m.currentSpeedMps,
         massKg: rider + bike.effectiveWeightKg,
-        cdaM2: bike.kind.cdaM2,
-        crr: bike.kind.crr,
+        cdaM2: bike.cdaM2,
+        crr: bike.crr,
         gradePercent: grade?.toDouble(),
         headwindMps: kmh == null || from == null || heading == null
             ? null

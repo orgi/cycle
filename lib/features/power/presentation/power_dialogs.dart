@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/bike_kind.dart';
 import '../../../core/models/bike_settings.dart';
+import '../../../core/models/bike_tyre.dart';
 import '../../../core/services/settings/app_settings.dart';
 import '../../settings/application/settings_providers.dart';
 
@@ -117,7 +118,7 @@ Future<void> editBikeWeight(
       : settings.copyWith(weightKg: kg));
 }
 
-/// What kind of bike it is (riding position and tyres).
+/// What kind of bike it is (riding position and usual tyres).
 Future<void> pickBikeKind(
   BuildContext context,
   BikeSettings settings,
@@ -150,4 +151,50 @@ Future<void> pickBikeKind(
   if (kind != null && kind != settings.kind) {
     await save(settings.copyWith(kind: kind));
   }
+}
+
+/// The bike's tyres; "Typical" goes back to its kind's.
+Future<void> pickBikeTyre(
+  BuildContext context,
+  BikeSettings settings,
+  Future<void> Function(BikeSettings) save,
+) async {
+  // The dialog answers with the tyre's id, '' for "typical" (null =
+  // dismissed).
+  final id = await showDialog<String>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: const Text('Tyres'),
+      children: [
+        RadioGroup<String>(
+          groupValue: settings.tyre?.id ?? '',
+          onChanged: (id) => Navigator.pop(ctx, id),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RadioListTile<String>(
+                key: const Key('bikeTyre_typical'),
+                value: '',
+                title: const Text('Typical'),
+                subtitle: Text(
+                    'What a ${settings.kind.label.toLowerCase()} usually has'),
+              ),
+              for (final t in BikeTyre.values)
+                RadioListTile<String>(
+                  key: Key('bikeTyre_${t.id}'),
+                  value: t.id,
+                  title: Text(t.label),
+                  subtitle: Text(t.description),
+                ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+  if (id == null || id == (settings.tyre?.id ?? '')) return;
+  final tyre = BikeTyre.fromId(id);
+  await save(tyre == null
+      ? settings.copyWith(clearTyre: true)
+      : settings.copyWith(tyre: tyre));
 }

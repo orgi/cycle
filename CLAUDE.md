@@ -472,7 +472,13 @@ When installing the app using adb, NEVER uninstall the existing app to avoid dat
   * **Bike profiles** sync name/colour/deletion (`ProfilesDoc`, per-profile clock) and the
     per-bike settings (own part, `settingsClock`) but not `sensorIds` (sensor ids differ per phone — see sensor sync above) or the active profile. A
     fresh install's untouched "Bike 1" is dropped on its first sync if the server already has
-    profiles and no local ride uses it.
+    profiles and no local ride uses it. **A settings tie (same clock) goes to the longer JSON
+    first** (`ProfilesDoc._settingsKey`, 0.30.0): an older app parses the settings, drops
+    keys it doesn't know (a bike's `tyre`, newer home tiles) and writes them back under the
+    same clock — by content alone that shorter copy won (`}` sorts after `,`), so one phone
+    not yet updated erased the field on every phone. A real edit always has a newer clock.
+    A new `BikeSettings` field is therefore safe against older phones; it only reaches them
+    once they update.
   * **Saved routes** (`lib/core/sync/route_sync.dart`, `SyncService._syncRoutes`, run *after*
     the rides so a route problem never holds them up): `routes/index/<deviceId>.json` per
     device (a `RoutesIndex`:
@@ -1879,12 +1885,24 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     0.55 × the model's 10 m wind** (`kWindAtRider`, a log profile with 0.1 m roughness,
     ~1.2 m up). Air density from the barometric height formula and the weather's
     temperature (`airDensity`, 15 °C without one). Below 1 m/s (`kPowerMovingMps`) it's 0.
-  * **Bike kinds** (`BikeKind`, CdA m² / Crr / typical kg): road 0.32 / 0.0045 / 9,
-    gravel / trekking 0.38 / 0.006 / 12 (the fallback, `BikeKind.fallback`), mountain
+  * **Bike kinds** (`BikeKind`, CdA m² / Crr of its usual tyres / typical kg): road
+    0.32 / 0.0045 / 9, gravel (drop bar) 0.35 / 0.0055 / 10 (the fallback,
+    `BikeKind.fallback`), trekking / fitness (flat bar) 0.42 / 0.007 / 14, mountain
     0.45 / 0.009 / 14, city / upright 0.55 / 0.0075 / 17, e-bike 0.55 / 0.008 / 24 (rider
-    and motor together). Per bike in `BikeSettings.kind` + `weightKg` (null = the kind's
-    typical, `effectiveWeightKg`), so they **sync with the bike settings**; JSON writes
-    `kind` only when not the fallback and `weight_kg` only when set. **The rider's weight is
+    and motor together). Gravel and trekking were one kind until 0.30.0 ("Gravel /
+    trekking", 0.38 / 0.006 / 12, id `gravel`, the fallback so never written): it reads as
+    gravel. **Tyres** (0.30.0, `BikeTyre`, `BikeSettings.tyre`, null = the kind's typical):
+    the rolling resistance is the tyre's far more than the bike's — race 0.0035,
+    all-season 0.0045, gravel 0.0055, touring 0.008, knobbly 0.009, spikes 0.013. From
+    Bicycle Rolling Resistance's drum (GP 5000 S TR 28 0.0029, GP 5000 All Season TR 28
+    0.0037, G-One RS ~0.0047, Marathon ~0.0064 / Marathon Plus ~0.0076, a non-studded
+    winter tyre 0.0084) × 1.2 for real tarmac; studded tyres were never measured there, so
+    theirs is a guess above the winter tyre's. Read the estimate's values through
+    `BikeSettings.crr` / `cdaM2`, never `kind.crr`. A bike's tyres apply to its **past**
+    rides too (like kind and weight): spikes put on in winter make its summer rides' power
+    estimates read higher. Per bike in `BikeSettings.kind` + `weightKg` + `tyre` (null = the
+    kind's typical, `effectiveWeightKg`), so they **sync with the bike settings**; JSON
+    writes `kind` only when not the fallback, `weight_kg` and `tyre` only when set. **The rider's weight is
     local** (`AppSettings.riderWeightKg`, 75 kg default, 20-250) — it's the person's, not
     the bike's. Edited in Settings → Bikes ("Your weight") and the bike's settings'
     "Power estimate" section (`power_dialogs.dart`), or from the sheet.

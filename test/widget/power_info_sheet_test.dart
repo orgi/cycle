@@ -1,5 +1,8 @@
 import 'package:cycle/core/metrics/power_estimate.dart';
+import 'package:cycle/core/models/bike_kind.dart';
 import 'package:cycle/core/models/bike_profile.dart';
+import 'package:cycle/core/models/bike_settings.dart';
+import 'package:cycle/core/models/bike_tyre.dart';
 import 'package:cycle/core/sensors/sensor_service.dart';
 import 'package:cycle/core/services/bike_profiles/bike_profiles_state.dart';
 import 'package:cycle/core/services/settings/app_settings.dart';
@@ -57,6 +60,7 @@ void main() {
     AppSettings app = const AppSettings(),
     int? routeGrade,
     SensorSnapshot snapshot = const SensorSnapshot(),
+    BikeSettings? bike,
   }) async {
     settings = FakeSettingsStore(app);
     await tester.pumpWidget(const SizedBox());
@@ -69,9 +73,9 @@ void main() {
         sensorSnapshotProvider.overrideWith((ref) => Stream.value(snapshot)),
         settingsStoreProvider.overrideWithValue(settings),
         bikeProfilesStoreProvider.overrideWithValue(FakeBikeProfilesStore(
-            const BikeProfilesState(
-                profiles: [BikeProfile(id: 'b', name: 'Bike', colorArgb: 1)],
-                activeId: 'b'))),
+            BikeProfilesState(profiles: [
+          BikeProfile(id: 'b', name: 'Bike', colorArgb: 1, settings: bike),
+        ], activeId: 'b'))),
       ],
       child: const MaterialApp(home: Scaffold(body: PowerInfoSheet())),
     ));
@@ -103,9 +107,22 @@ void main() {
         '25 km/h, gradient 3 % (from the GPS). 7 km/h of wind against you '
         'at your height.');
     expect(find.text('You: 75 kg'), findsOneWidget);
-    expect(find.text('Bike: Gravel / trekking, 12 kg (typical)'),
+    expect(find.text('Bike: Gravel bike, typical tyres, 10 kg (typical)'),
         findsOneWidget);
+    expect(find.textContaining('rolling resistance 0.0055'), findsOneWidget);
     expect(find.byKey(const Key('powerMetered')), findsNothing);
+  });
+
+  testWidgets('the bike\'s own tyres', (tester) async {
+    await show(tester, _riding(),
+        bike: const BikeSettings(
+            kind: BikeKind.trekking, weightKg: 13, tyre: BikeTyre.studded));
+    expect(find.text('Bike: Trekking / fitness, spiked tyres, 13 kg'),
+        findsOneWidget);
+    expect(
+        find.textContaining(
+            'Drag area 0.42 m², rolling resistance 0.0130'),
+        findsOneWidget);
   });
 
   testWidgets('downhill with the wind behind: the parts that help are '

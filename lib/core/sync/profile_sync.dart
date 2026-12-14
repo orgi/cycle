@@ -140,8 +140,18 @@ class ProfilesDoc {
 
   /// Like [_key]: clock, then content. No settings (`null`, a phone that
   /// doesn't sync them yet) has no clock either, so it's the oldest.
-  static String _settingsKey(BikeProfile p) =>
-      '${p.settingsClock ?? ''}\u0001${jsonEncode(p.settings?.toJson())}';
+  ///
+  /// On a clock tie the longer JSON wins first: the same edit re-written by
+  /// an older app has lost the fields it doesn't know (a bike's tyres, the
+  /// home layout's newer tiles), and by content alone that copy won —
+  /// `"…kmh":8.0}` sorts after `"…kmh":8.0,"tyre":…` — so one phone not yet
+  /// updated undid them on every phone. A real change always has a newer
+  /// clock, so it's never the length that decides between two edits.
+  static String _settingsKey(BikeProfile p) {
+    final json = jsonEncode(p.settings?.toJson());
+    return '${p.settingsClock ?? ''}\u0001'
+        '${json.length.toString().padLeft(8, '0')}\u0001$json';
+  }
 
   static String normalizeName(String name) => name.trim().toLowerCase();
 
