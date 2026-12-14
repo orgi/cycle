@@ -1,0 +1,48 @@
+name: Problem
+description: Something in Radl doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please look through the [open posts](https://github.com/orgi/cycle/issues) first — if someone has already reported it, a 👍 or a comment there helps more than a second post.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, and what did Radl do?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated?
+      description: The steps, if you know them. "Happens on every ride" or "happened once" helps too.
+      placeholder: |
+        1. Start a ride by tapping TIME
+        2. …
+  - type: input
+    id: version
+    attributes:
+      label: Radl version
+      description: Settings → About shows it, e.g. "0.31.0 (build 2097)".
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and system version
+      placeholder: e.g. Galaxy A33, Android 14 — or iPhone 12 mini, iOS 26.1
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Sensors involved (brand and model), which map, screenshots or a screen recording. Please don't post exported rides or backups here — they contain where you ride.
