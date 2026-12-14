@@ -9,10 +9,40 @@ import 'power_estimate.dart';
 /// known.
 const double kRideGradeWindowMeters = 150;
 
+/// A saved ride's gradient takes at least this many fixes, however far
+/// apart: with a fix every 3 s at 45 km/h (the A33's rides in July 2026),
+/// 150 m held 3-4 heights jumping 10-30 m between fixes, and the fit read
+/// +5 % on a road falling 6 % — a descent became a 1000 W climb. At a fix a
+/// second, 150 m at riding pace has more than this anyway.
+const int kRideGradeMinFixes = 15;
+
+/// Each height as the median of the five around it (those with one): a
+/// lone jump of the GPS height is gone, a real slope stays.
+List<double?> _medianHeights(List<RideSample> samples) {
+  final n = samples.length;
+  final out = List<double?>.filled(n, null);
+  final near = <double>[];
+  for (var i = 0; i < n; i++) {
+    if (samples[i].altitude == null) continue;
+    near.clear();
+    for (var j = math.max(0, i - 2); j <= math.min(n - 1, i + 2); j++) {
+      final h = samples[j].altitude;
+      if (h != null) near.add(h);
+    }
+    near.sort();
+    out[i] = near.length.isOdd
+        ? near[near.length ~/ 2]
+        : (near[near.length ~/ 2 - 1] + near[near.length ~/ 2]) / 2;
+  }
+  return out;
+}
+
 /// The gradient (percent, uphill positive) at every sample: the
-/// least-squares slope of the heights over [windowMeters] of distance centred
-/// on it (cut short at the ride's ends). Null where the heights there are
-/// too few (< 3) or span less than 60 % of the window.
+/// least-squares slope of the heights (each the median of five, against GPS
+/// jumps) over [windowMeters] of distance centred on it — or over
+/// [kRideGradeMinFixes] fixes where that's further — cut short at the
+/// ride's ends. Null where the heights there are too few (< 3) or span less
+/// than 60 % of the window.
 List<double?> rideGrades(
   List<RideSample> samples,
   List<double> distances, {
@@ -20,7 +50,9 @@ List<double?> rideGrades(
 }) {
   final n = samples.length;
   final out = List<double?>.filled(n, null);
+  final heights = _medianHeights(samples);
   final half = windowMeters / 2;
+  const reach = kRideGradeMinFixes ~/ 2;
   var lo = 0, hi = 0;
   for (var i = 0; i < n; i++) {
     final d = distances[i];
@@ -30,12 +62,15 @@ List<double?> rideGrades(
     while (hi + 1 < n && distances[hi + 1] <= d + half) {
       hi++;
     }
+    // At least [kRideGradeMinFixes] fixes, however far apart they are.
+    final a = math.max(0, math.min(lo, i - reach));
+    final b = math.min(n - 1, math.max(hi, i + reach));
     // Relative to this sample: small numbers, no float trouble.
     var count = 0;
     var sx = 0.0, sy = 0.0;
     double? y0, first, last;
-    for (var j = lo; j <= hi; j++) {
-      final h = samples[j].altitude;
+    for (var j = a; j <= b; j++) {
+      final h = heights[j];
       if (h == null) continue;
       y0 ??= h;
       final x = distances[j] - d;
@@ -48,8 +83,8 @@ List<double?> rideGrades(
     if (count < 3 || last! - first! < windowMeters * 0.6) continue;
     final mx = sx / count, my = sy / count;
     var sxx = 0.0, sxy = 0.0;
-    for (var j = lo; j <= hi; j++) {
-      final h = samples[j].altitude;
+    for (var j = a; j <= b; j++) {
+      final h = heights[j];
       if (h == null) continue;
       final dx = distances[j] - d - mx;
       sxx += dx * dx;
@@ -70,6 +105,7 @@ class RidePower {
     required this.withGrade,
     this.tooFastSeconds = 0,
     this.distanceMeters = 0,
+    this.best = const [],
   });
 
   /// What the rider put into the pedals over the whole ride.
@@ -97,11 +133,15 @@ class RidePower {
   /// The distance covered over [movingSeconds] and [tooFastSeconds].
   final double distanceMeters;
 
+  /// The best average over each of [kBestEffortSeconds] that fits into the
+  /// moving time, shortest first.
+  final List<({int seconds, double watts})> best;
+
   /// Whether it was a ride someone pedalled: on average no faster than
   /// [kMaxRideAvgMps], and at most a fifth of it too fast. Else the estimate
   /// says nothing useful. (On the A33's ~400 rides over 5 km: a car ride at
-  /// 80 km/h with 12 % too fast; the bike rides at most 2.6 %, and 9 % for
-  /// one with fixes a few seconds apart and a 128 km/h glitch.)
+  /// 80 km/h with 12 % too fast; the bike rides at most 7 %, a glitch's
+  /// neighbours included.)
   bool get plausible {
     final total = movingSeconds + tooFastSeconds;
     return total > 0 &&
@@ -145,6 +185,81 @@ const double kMaxHumanWatts = 1500;
 /// e-bikes stop helping at 45 km/h.
 const double kMaxRideAvgMps = 12.5;
 
+/// The durations a ride's best efforts are given for (s). Not shorter: over
+/// a second or a few, the estimate is mostly GPS noise (a jump of the speed
+/// reads as a sprint, a bad height as a wall). Over a minute it evens out —
+/// the work speeding up is the change of the kinetic energy, which only
+/// depends on the speeds at the window's ends, and climbing's is the height
+/// gained — and 20 minutes is what riders estimate their FTP from.
+const List<int> kBestEffortSeconds = [60, 300, 1200];
+
+/// The highest average of a power that is [watts]\[i] from [times]\[i] to
+/// [times]\[i + 1] (s, ascending; [watts] one shorter) over any [seconds],
+/// wherever the window starts — not only at a sample. Null if [times] span
+/// less than [seconds].
+///
+/// The energy up to a time is piecewise linear in it, so a window's energy
+/// is too, in where it starts; its maximum is where the window's start or
+/// end meets a sample's time. Both are tried, with pointers that only move
+/// on: O(n).
+double? bestAverageWatts(
+  List<double> times,
+  List<double> watts,
+  double seconds,
+) {
+  final n = times.length;
+  if (n < 2 || seconds <= 0 || times[n - 1] - times[0] < seconds) return null;
+  final energy = List<double>.filled(n, 0);
+  for (var i = 0; i + 1 < n; i++) {
+    energy[i + 1] = energy[i] + watts[i] * (times[i + 1] - times[i]);
+  }
+  // The energy up to [t], given the sample [j] at or before it.
+  double energyAt(double t, int j) =>
+      j + 1 < n ? energy[j] + watts[j] * (t - times[j]) : energy[j];
+  var best = 0.0;
+  // Starting at a sample.
+  var j = 0;
+  for (var k = 0; k < n && times[k] + seconds <= times[n - 1]; k++) {
+    final end = times[k] + seconds;
+    while (j + 1 < n && times[j + 1] <= end) {
+      j++;
+    }
+    best = math.max(best, energyAt(end, j) - energy[k]);
+  }
+  // Ending at a sample.
+  j = 0;
+  for (var k = 0; k < n; k++) {
+    final start = times[k] - seconds;
+    if (start < times[0]) continue;
+    while (j + 1 < n && times[j + 1] <= start) {
+      j++;
+    }
+    best = math.max(best, energy[k] - energyAt(start, j));
+  }
+  return best / seconds;
+}
+
+/// How many samples each way the speeds are averaged for the acceleration.
+const int _calmerReach = 4;
+
+/// Each value as the median of the five around it.
+List<double> _median5(List<double> raw) {
+  final n = raw.length;
+  final out = List<double>.filled(n, 0);
+  final near = <double>[];
+  for (var i = 0; i < n; i++) {
+    near.clear();
+    for (var j = math.max(0, i - 2); j <= math.min(n - 1, i + 2); j++) {
+      near.add(raw[j]);
+    }
+    near.sort();
+    out[i] = near.length.isOdd
+        ? near[near.length ~/ 2]
+        : (near[near.length ~/ 2 - 1] + near[near.length ~/ 2]) / 2;
+  }
+  return out;
+}
+
 /// The speeds' moving average, [half] samples each way.
 List<double> _smoothed(List<double> raw, int half) {
   final n = raw.length;
@@ -161,10 +276,11 @@ List<double> _smoothed(List<double> raw, int half) {
 }
 
 /// Estimates the power over a saved ride, interval by interval between its
-/// samples: their speeds (smoothed over five samples; the acceleration from
-/// them smoothed over nine — GPS speeds jitter from fix to fix, and with
-/// five the A33's rides spent a median 6.5 % of their work "speeding up",
-/// with nine 4.7 %, the rest being their stops), the gradient from the heights ([rideGrades]) and, with
+/// samples: their speeds (the median of five against a glitch's fix or two,
+/// then averaged over five; the acceleration from them averaged over nine —
+/// GPS speeds jitter from fix to fix, and over five the A33's rides spent a
+/// median 6.5 % of their work "speeding up", over nine ~5 %, the rest being
+/// their stops), the gradient from the heights ([rideGrades]) and, with
 /// the ride's [weather], the wind along the way at the rider's height and
 /// the air's density from the temperature and height. Null for a ride that
 /// never moved.
@@ -205,22 +321,27 @@ RidePower? ridePowerOf(
     final dt = samples[b].time.difference(samples[a].time).inMilliseconds / 1000;
     raw[i] = dt > 0 ? (distances[b] - distances[a]) / dt : 0;
   }
-  final speeds = _smoothed(raw, 2);
-  final calmer = _smoothed(raw, 4);
+  // A fix or two of a GPS glitch is dropped by a median of five before the
+  // averaging, which would spread it.
+  final steady = _median5(raw);
+  final speeds = _smoothed(steady, 2);
+  final calmer = _smoothed(steady, _calmerReach);
 
-  var work = 0.0, moving = 0.0, tooFast = 0.0, covered = 0.0;
-  var into = PowerParts.zero;
+  // Each interval's power first (null: no time, or standing).
+  final m = n - 1;
+  final dts = List<double>.filled(m, 0);
+  final partsAt = List<PowerParts?>.filled(m, null);
   var withWind = false;
-  for (var i = 0; i + 1 < n; i++) {
+  for (var i = 0; i < m; i++) {
     final dt =
         samples[i + 1].time.difference(samples[i].time).inMilliseconds / 1000;
     if (dt <= 0) continue;
+    dts[i] = dt;
     final gap = dt > _gapSeconds;
     final v = gap
         ? (distances[i + 1] - distances[i]) / dt
         : (speeds[i] + speeds[i + 1]) / 2;
     if (v < kPowerMovingMps) continue;
-    covered += distances[i + 1] - distances[i];
     final acceleration = gap ? 0.0 : (calmer[i + 1] - calmer[i]) / dt;
     final g0 = grades[i], g1 = grades[i + 1];
     final grade = g0 != null && g1 != null ? (g0 + g1) / 2 : g0 ?? g1 ?? 0;
@@ -232,7 +353,7 @@ RidePower? ridePowerOf(
           headwindPart(w.windKmh, w.windFromDegrees, heading) / 3.6 * kWindAtRider;
       withWind = true;
     }
-    final parts = powerParts(
+    partsAt[i] = powerParts(
       speedMps: v,
       massKg: massKg,
       cdaM2: cdaM2,
@@ -243,12 +364,40 @@ RidePower? ridePowerOf(
       densityKgM3: airDensity(
           temperatureC: w?.temperatureC, altitudeMeters: samples[i].altitude),
     );
-    final pedal = parts.pedalW;
-    if (pedal > kMaxHumanWatts) {
+  }
+  // Too fast for anyone — and the intervals the averaging carried some of
+  // that speed into, or a 3 s glitch at 126 km/h added 20 W to the ride's
+  // best minute.
+  final tooFastAt = List<bool>.filled(m, false);
+  for (var i = 0; i < m; i++) {
+    if ((partsAt[i]?.pedalW ?? 0) <= kMaxHumanWatts) continue;
+    for (var j = math.max(0, i - _calmerReach);
+        j <= math.min(m - 1, i + _calmerReach);
+        j++) {
+      tooFastAt[j] = true;
+    }
+  }
+
+  var work = 0.0, moving = 0.0, tooFast = 0.0, covered = 0.0;
+  // The power over the moving time, for the best efforts: like the average,
+  // a stop doesn't count (a red light doesn't end an effort), coasting does
+  // (0 W). A stretch too fast for anyone isn't in it either.
+  final effortTimes = <double>[0];
+  final effortWatts = <double>[];
+  var into = PowerParts.zero;
+  for (var i = 0; i < m; i++) {
+    final parts = partsAt[i];
+    if (parts == null) continue;
+    final dt = dts[i];
+    covered += distances[i + 1] - distances[i];
+    if (tooFastAt[i]) {
       tooFast += dt;
       continue;
     }
+    final pedal = parts.pedalW;
     moving += dt;
+    effortTimes.add(moving);
+    effortWatts.add(math.max(0, pedal));
     if (pedal <= 0) continue;
     work += pedal * dt;
     into = into +
@@ -261,6 +410,12 @@ RidePower? ridePowerOf(
   }
   if (moving <= 0 && tooFast <= 0) return null;
   return RidePower(
+    best: [
+      for (final seconds in kBestEffortSeconds)
+        if (bestAverageWatts(effortTimes, effortWatts, seconds.toDouble())
+            case final watts?)
+          (seconds: seconds, watts: watts),
+    ],
     tooFastSeconds: tooFast,
     distanceMeters: covered,
     workJoules: work,
@@ -288,4 +443,17 @@ double? meteredAvgWatts(Iterable<({double? speedMps, num? watts})> points) {
   }
   if (metered == 0 || metered * 2 < moving) return null;
   return sum / metered;
+}
+
+/// A power meter's highest reading over a ride's points (null without
+/// one). Its readings are real, a second at a time, so unlike the estimate
+/// its maximum means something.
+int? meteredMaxWatts(Iterable<num?> watts) {
+  int? max;
+  for (final w in watts) {
+    if (w == null) continue;
+    final r = w.round();
+    if (max == null || r > max) max = r;
+  }
+  return max;
 }

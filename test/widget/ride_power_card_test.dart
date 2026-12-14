@@ -143,6 +143,18 @@ void main() {
         startsWith('You 75 kg + bike 9 kg, road bike · gradient from the GPS '
             'heights · no wind (no weather for this ride).'));
     expect(find.byKey(const Key('ridePowerMetered')), findsNothing);
+    // 24 minutes of the same: every best effort is it.
+    final r = '~${(w / 5).round() * 5} W';
+    expect(text(tester, 'ridePowerBest'),
+        'Best: 1 min $r · 5 min $r · 20 min $r');
+  });
+
+  testWidgets('a short ride: only the best efforts that fit', (tester) async {
+    await pump(tester, ride([2000])); // under 5 minutes
+    expect(text(tester, 'ridePowerBest'), startsWith('Best: 1 min ~'));
+    expect(text(tester, 'ridePowerBest'), isNot(contains('5 min')));
+    await pump(tester, ride([300])); // 43 s
+    expect(find.byKey(const Key('ridePowerBest')), findsNothing);
   });
 
   testWidgets('with the ride\'s wind: out into an easterly and back with it '
@@ -168,9 +180,14 @@ void main() {
         startsWith('You 165 lb + bike 37 lb (typical), city / upright'));
   });
 
-  testWidgets('a power meter\'s average beside the estimate', (tester) async {
-    await pump(tester, ride([2000], power: 180));
-    expect(text(tester, 'ridePowerMetered'), 'Your power meter: 180 W');
+  testWidgets('a power meter\'s average and maximum beside the estimate',
+      (tester) async {
+    final points = ride([2000], power: 180); // 289 points
+    points[100] = points[100].copyWith(power: const Value(450));
+    await pump(tester, points);
+    // 180 + 270 / 289 = 180.9
+    expect(text(tester, 'ridePowerMetered'),
+        'Your power meter: 181 W on average, max 450 W');
   });
 
   testWidgets('a car ride: says so instead of thousands of watts',

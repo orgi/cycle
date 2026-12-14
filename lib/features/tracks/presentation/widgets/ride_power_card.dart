@@ -30,6 +30,7 @@ class _RidePowerCardState extends ConsumerState<RidePowerCard> {
   Object? _inputs;
   RidePower? _power;
   double? _metered;
+  int? _meteredMax;
 
   @override
   Widget build(BuildContext context) {
@@ -52,6 +53,7 @@ class _RidePowerCardState extends ConsumerState<RidePowerCard> {
       );
       _metered = meteredAvgWatts(widget.points
           .map((p) => (speedMps: p.speedMps, watts: p.power)));
+      _meteredMax = meteredMaxWatts(widget.points.map((p) => p.power));
     }
     final power = _power;
     if (power == null) return const SizedBox.shrink();
@@ -69,6 +71,7 @@ class _RidePowerCardState extends ConsumerState<RidePowerCard> {
     return RidePowerView(
       power: power,
       meteredWatts: _metered,
+      meteredMaxWatts: _meteredMax,
       riderKg: rider,
       bikeKg: bike.effectiveWeightKg,
       bikeWeightTypical: bike.weightKg == null,
@@ -89,10 +92,14 @@ class RidePowerView extends StatelessWidget {
     required this.kind,
     required this.weightText,
     this.meteredWatts,
+    this.meteredMaxWatts,
   });
 
   final RidePower power;
+
+  /// A power meter's average over the ride, and its highest reading.
   final double? meteredWatts;
+  final int? meteredMaxWatts;
   final double riderKg;
   final double bikeKg;
   final bool bikeWeightTypical;
@@ -105,6 +112,14 @@ class RidePowerView extends StatelessWidget {
     const white = TextStyle(color: Colors.white);
     const small = TextStyle(color: Colors.white38, fontSize: 12);
     String pc(double share) => '${(share * 100).round()} %';
+    String watts(double w) => '~${(w / 5).round() * 5} W';
+    final best = p.best.isEmpty
+        ? null
+        : 'Best: ${[
+            for (final b in p.best) '${b.seconds ~/ 60} min ${watts(b.watts)}',
+          ].join(' · ')}';
+    final metered = meteredWatts;
+    final meteredMax = meteredMaxWatts;
     final sh = p.shares;
     final into = sh == null
         ? null
@@ -150,10 +165,16 @@ class RidePowerView extends StatelessWidget {
                   fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
           row(Icons.bolt_outlined,
-              '~${(p.avgWatts / 5).round() * 5} W on average while moving',
+              '${watts(p.avgWatts)} on average while moving',
               key: const Key('ridePowerAverage')),
-          if (meteredWatts != null)
-            row(Icons.bolt, 'Your power meter: ${meteredWatts!.round()} W',
+          if (best != null)
+            row(Icons.emoji_events_outlined, best,
+                key: const Key('ridePowerBest')),
+          if (metered != null)
+            row(
+                Icons.bolt,
+                'Your power meter: ${metered.round()} W on average'
+                '${meteredMax == null ? '' : ', max $meteredMax W'}',
                 key: const Key('ridePowerMetered')),
           row(
               Icons.local_fire_department_outlined,

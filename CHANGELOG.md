@@ -8,6 +8,21 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-14
+
+### Added
+- Best efforts in a ride's Power section: your best average power over 1, 5 and 20 minutes
+  (as many as fit into the ride). Like the average, they count the time you were moving:
+  a stop at a red light doesn't end an effort, and coasting counts as 0 W.
+- With a power meter on the ride, its highest reading: "max … W" beside its average in the
+  Power section, and a "Max power" tile among the ride's stats.
+
+### Fixed
+- The power estimate on rides with GPS fixes several seconds apart (older rides): jumpy
+  GPS heights could make a fast descent read as a hard climb, so the average came out far
+  too high. The gradient now uses at least 15 fixes and ignores a lone jump of the height.
+- A short GPS speed glitch no longer adds watts to the seconds around it.
+
 ## [0.28.0] - 2026-12-14
 
 ### Added
@@ -1073,7 +1088,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/orgi/cycle/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/orgi/cycle/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/orgi/cycle/compare/v0.26.1...v0.27.0
 [0.26.1]: https://github.com/orgi/cycle/compare/v0.26.0...v0.26.1

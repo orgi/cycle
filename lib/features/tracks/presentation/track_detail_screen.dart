@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/db/database.dart';
 import '../../../core/metrics/elevation.dart';
+import '../../../core/metrics/ride_power.dart';
 import '../../../core/metrics/ride_profile.dart';
 import '../../../core/services/apple_health_service.dart';
 import '../../../core/utils/format.dart';
@@ -240,6 +241,19 @@ class _StatsTab extends StatelessWidget {
         MetricTile(
           label: 'Avg power',
           value: avgPwr.round().toString(),
+          unit: 'W',
+        ),
+      );
+    }
+    // A meter's highest reading (the estimate's best efforts are in its card:
+    // a one-second maximum of it would be GPS noise).
+    final maxPwr = meteredMaxWatts(points.map((p) => p.power));
+    if (maxPwr != null) {
+      tiles.add(
+        MetricTile(
+          key: const Key('rideMaxPowerTile'),
+          label: 'Max power',
+          value: '$maxPwr',
           unit: 'W',
         ),
       );

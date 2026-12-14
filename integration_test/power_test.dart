@@ -239,8 +239,16 @@ void main() {
             .first);
     await tester.pumpAndSettle();
     String text(String key) => tester.widget<Text>(find.byKey(Key(key))).data!;
-    expect(text('ridePowerAverage'),
-        matches(RegExp(r'^~\d+ W on average while moving$')));
+    final avg = RegExp(r'^~(\d+) W on average while moving$')
+        .firstMatch(text('ridePowerAverage'));
+    expect(avg, isNotNull);
+    // About a minute and a half moving: a best minute, nothing longer — and
+    // that minute is mostly the climb, well above the whole ride's average
+    // (the descent's 0 W in it).
+    final best =
+        RegExp(r'^Best: 1 min ~(\d+) W$').firstMatch(text('ridePowerBest'));
+    expect(best, isNotNull, reason: text('ridePowerBest'));
+    expect(int.parse(best![1]!), greaterThan(int.parse(avg![1]!) * 1.2));
     expect(text('ridePowerInto'), contains('climbing'));
     expect(
         text('ridePowerMade'),

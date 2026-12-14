@@ -1875,32 +1875,57 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
   * **Per ride** (`ridePowerOf`, `RidePowerCard` on the Stats tab before the weather):
     interval by interval over the saved points with the **ride's** bike
     (`bikeSettingsLookupProvider`), the gradient from its heights (`rideGrades`: centred
-    least squares over 150 m, null under 60 % of it or < 3 heights; ends filled from the
-    nearest), and with "Weather for rides" its wind along the way (`RideWeather.at` +
-    `rideHeadings`) and temperature. Speeds smoothed over 5 samples, **the acceleration
-    over 9**: GPS speeds jitter, and over 5 the A33's rides spent a median 6.5 % of their
-    work "speeding up", over 9 4.7 % (their stops are in that). A gap > 10 s counts d/dt
-    and no acceleration. Shows the average while moving, kJ and kcal (≈ kJ at 24 %
+    least squares over 150 m **or at least 15 fixes** (`kRideGradeMinFixes`), of heights
+    each the **median of five**; null under 60 % of the window or < 3 heights; ends filled
+    from the nearest), and with "Weather for rides" its wind along the way
+    (`RideWeather.at` + `rideHeadings`) and temperature. **Why the median and the 15
+    fixes** (0.29.0): the A33's July 2026 rides have a fix every 3 s and heights jumping
+    10-30 m between fixes; 150 m at 45 km/h held 3-4 of them and the fit read +5 % on a road
+    falling 6 % — a fast descent is a near-cancellation (air ~700 W vs gravity ~750 W at
+    50 km/h), so it became a 1000 W "climb": best minutes up to 960 W, a best 20 min of
+    818 W, ride averages up to 483 W. Speeds: **the median of five** (a glitch's fix or
+    two), then averaged over 5 samples, **the acceleration over 9**: GPS speeds jitter, and
+    over 5 the A33's rides spent a median 6.5 % of their work "speeding up", over 9 ~5 %
+    (their stops are in that). A gap > 10 s counts d/dt and no acceleration. Shows the average while moving, kJ and kcal (≈ kJ at 24 %
     efficiency), the shares (air / climbing / rolling / speeding up), what it used, and a
     meter's average beside it (`meteredAvgWatts`, if ≥ half the moving points have one).
     **Too fast for anyone** (`kMaxHumanWatts` 1500 W): such intervals are left out
-    (`tooFastSeconds`); a ride is `plausible` only with ≤ 20 % of its time too fast and an
-    average ≤ 45 km/h (`kMaxRideAvgMps`), else the card says "a car or a train?". Replayed
-    over the A33 backup's ~400 rides > 5 km (gravel, 75 + 12 kg, no weather): median 194 W
-    (one in ten < 144, > 244), and only the one car ride (80 km/h, 12 % too fast) flagged;
-    the bike rides had ≤ 2.6 % too fast, one with a 128 km/h glitch 9 %. 4 ms warm for the
-    largest (6186 points) on the dev PC, so it runs on the main thread, made again only
-    when the points or (weather, rider, kind, bike kg) change.
+    (`tooFastSeconds`) **with the 4 each way** the speed averaging carried some of it into
+    (a 3 s glitch at 126 km/h otherwise added 20 W to the best minute); a ride is
+    `plausible` only with ≤ 20 % of its time too fast and an average ≤ 45 km/h
+    (`kMaxRideAvgMps`), else the card says "a car or a train?".
+    **Best efforts** (0.29.0, `RidePower.best`, `bestAverageWatts`): the best average over
+    1, 5 and 20 min (`kBestEffortSeconds`, those that fit) over the **moving time**, like
+    the average — a stop doesn't end an effort, coasting is 0 W, too-fast time isn't in
+    it. Exact wherever the window falls (the energy is piecewise linear in the window's
+    start, so the maximum is where its start or end meets a sample; two pointer passes,
+    O(n)). Nothing shorter than a minute: over seconds the estimate is GPS noise; over a
+    minute the speeding-up work is the kinetic energy's change between the window's ends
+    and climbing's the height gained. **A meter's maximum** (`meteredMaxWatts`) is real:
+    "max … W" on the card's meter line and a "Max power" tile (`rideMaxPowerTile`) in the
+    stats grid beside "Avg power". Replayed over the A33 backup's ~400 rides > 5 km
+    (gravel, 75 + 12 kg, no weather): average median 189 W (one in ten < 139, > 235, max
+    299); best 1 / 5 / 20 min medians 308 / 243 / 228 W, maxima 625 / 513 / 355 W (the
+    513 is a real 5 min at 48 km/h on the flat — in still air, since the backup has no
+    weather); only the car ride (80 km/h, 12 % too fast) flagged, the bike rides ≤ 7 %
+    too fast. 4 ms warm for the largest (6186 points) on the dev PC, so it runs on the
+    main thread, made again only when the points or (weather, rider, kind, bike kg)
+    change. **Re-run such a replay after touching the ride estimate** — the descents'
+    phantom climbs only showed on real sparse rides.
   * Tests: unit (`power_estimate_test`, `ride_power_test` incl. seeded speed jitter, a car,
-    a glitch; `live_power_test` — the wind's sign, the route's gradient first, the
+    glitches over and under the limit, sparse fixes with jumping / noisy heights and a fast
+    descent on them, best efforts — exact against a fine brute force, between sparse
+    samples, a climb, a stop mid-effort; `live_power_test` — the wind's sign, the route's gradient first, the
     temperature; the kind/weight in `bike_settings_test`, the rider's in
     `app_settings_test`), widget (`power_info_sheet_test`, `ride_power_card_test`, the
     POWER group in `home_overlay_test`, the credit in `map_wind_test`, the dialogs in
-    `settings_screen_test` / `bike_settings_screen_test`) — mutation-checked (12, e.g. the
+    `settings_screen_test` / `bike_settings_screen_test`, the meter's Max power tile in
+    `tracks_screen_test`) — mutation-checked (12 in 0.28.0, 13 more in 0.29.0, e.g. the
     10 m wind at the rider, the GPS gradient before the route's, the active bike for a past
-    ride, no too-fast limit); GUI `integration_test/power_test.dart` (weights and a road
+    ride, no too-fast limit, windows only from a sample, stops counted, no height median,
+    150 m however few fixes); GUI `integration_test/power_test.dart` (weights and a road
     bike set in Settings, POWER added in the editor, up 5 % into a 25 km/h easterly = the
-    model's watts ±12, the sheet, down with it 0 W, the ride's card). Seen on the emulator
+    model's watts ±12, the sheet, down with it 0 W, the ride's card with its best minute). Seen on the emulator
     with the real API (Monaco: 415 W up 5 % at 25 km/h, 80 + 9 kg, road; the sheet; the
     card); not yet on a phone.
 

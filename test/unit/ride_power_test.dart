@@ -117,6 +117,45 @@ void main() {
       final s = ride([(500, 5, 0)], heights: false);
       expect(rideGrades(s, rideDistances(s)), everyElement(isNull));
     });
+
+    /// Down 6 % at 45 km/h with a fix every 3 s (the A33's July 2026
+    /// rides), the heights through [noise] (index → metres off).
+    List<RideSample> sparseDescent(double Function(int i) noise) {
+      final s = ride([(3000, 12.5, -6)]);
+      return [
+        for (var i = 0; i < s.length; i += 3)
+          (
+            time: s[i].time,
+            latitude: s[i].latitude,
+            longitude: s[i].longitude,
+            altitude: s[i].altitude! + noise(i ~/ 3),
+            speedMps: s[i].speedMps,
+          ),
+      ];
+    }
+
+    test('sparse fixes, lone jumps of the height: the slope, not the jumps',
+        () {
+      // +30 m every fourth fix: 150 m holds 4 fixes, one of them a jump.
+      final s = sparseDescent((i) => i % 4 == 1 ? 30 : 0);
+      final g = rideGrades(s, rideDistances(s));
+      for (final x in g.sublist(10, g.length - 10)) {
+        expect(x, closeTo(-6, 0.5));
+      }
+    });
+
+    test('sparse fixes, noisy heights: more fixes than 150 m holds', () {
+      final rnd = math.Random(3);
+      double gauss() =>
+          math.sqrt(-2 * math.log(1 - rnd.nextDouble())) *
+          math.cos(2 * math.pi * rnd.nextDouble());
+      final s = sparseDescent((_) => 5 * gauss()); // ±5 m
+      final g = rideGrades(s, rideDistances(s));
+      // Over 4 fixes it was off by up to ~10 %, the sign wrong at places.
+      for (final x in g.sublist(10, g.length - 10)) {
+        expect(x, closeTo(-6, 2.5));
+      }
+    });
   });
 
   group('a ride', () {
@@ -208,10 +247,35 @@ void main() {
       ];
       final p = est(jitter);
       // Rougher than a phone's (the A33's rides: 4.7 % in the median, their
-      // stops included); smoothed over five, it read 19 %.
-      expect(p.shares!.acceleration, lessThan(0.15));
+      // stops included): 6 %; the acceleration from speeds averaged over
+      // five read 11 % (19 % before the median of five).
+      expect(p.shares!.acceleration, lessThan(0.085));
       // The work hardly notices: what jitter adds, it takes back.
       expect(p.avgWatts, closeTo(est(steady).avgWatts, 3));
+    });
+
+    test('fast down a hill with sparse, jumpy heights: no phantom climb',
+        () {
+      // Down 6 % at 45 km/h, a fix every 3 s, the heights ±5 m and +30 m
+      // every so often: gravity outdoes the air (~670 vs ~570 W at the
+      // wheel), so nothing to pedal. A gradient read wrong made it 1000 W.
+      final rnd = math.Random(5);
+      final s = ride([(4000, 12.5, -6)]);
+      final sparse = [
+        for (var i = 0; i < s.length; i += 3)
+          (
+            time: s[i].time,
+            latitude: s[i].latitude,
+            longitude: s[i].longitude,
+            altitude: s[i].altitude! +
+                (rnd.nextDouble() - 0.5) * 10 +
+                (i % 21 == 9 ? 30 : 0),
+            speedMps: s[i].speedMps,
+          ),
+      ];
+      final p = est(sparse);
+      expect(p.avgWatts, lessThan(60));
+      expect(p.best.first.watts, lessThan(200));
     });
 
     test('a car on the motorway: not a ride anyone pedalled', () {
@@ -243,10 +307,36 @@ void main() {
               : s[i],
       ];
       final p = est(glitch);
-      expect(p.tooFastSeconds, greaterThan(0));
-      expect(p.tooFastSeconds, lessThan(10));
+      // The glitch and the four seconds each way its speed was averaged
+      // into.
+      expect(p.tooFastSeconds, greaterThan(8));
+      expect(p.tooFastSeconds, lessThan(20));
       expect(p.plausible, isTrue);
       expect(p.avgWatts, closeTo(est(s).avgWatts, 3));
+      // Nor in the best minute (three seconds over 1500 W would add 75 W).
+      expect(p.best.first.watts, closeTo(est(s).best.first.watts, 3));
+    });
+
+    test('two fixes of a glitch under the limit: gone before the averaging',
+        () {
+      // 60 km/h for two fixes: ~1200 W, not too fast for the limit, but
+      // averaged into the fixes around it the best minute rose by ~40 W.
+      final s = ride([(5000, 25 / 3.6, 0)]);
+      final glitch = [
+        for (var i = 0; i < s.length; i++)
+          i == 300 || i == 301
+              ? (
+                  time: s[i].time,
+                  latitude: s[i].latitude,
+                  longitude: s[i].longitude,
+                  altitude: s[i].altitude,
+                  speedMps: 60 / 3.6,
+                )
+              : s[i],
+      ];
+      final p = est(glitch);
+      expect(p.tooFastSeconds, 0);
+      expect(p.best.first.watts, closeTo(est(s).best.first.watts, 1));
     });
 
     test('without heights: flat', () {
@@ -265,6 +355,106 @@ void main() {
     test('food energy: kcal ≈ kJ of work', () {
       final p = est(ride([(10000, 25 / 3.6, 0)]));
       expect(p.kcal, closeTo(p.workKj, p.workKj * 0.01));
+    });
+  });
+
+  group('best efforts', () {
+    List<double> seconds(int n) => [for (var i = 0; i <= n; i++) i.toDouble()];
+
+    test('a steady effort: its own average at every length', () {
+      final t = seconds(1800);
+      final w = List<double>.filled(1800, 200);
+      for (final len in [60.0, 300.0, 1200.0, 1800.0]) {
+        expect(bestAverageWatts(t, w, len), closeTo(200, 1e-9));
+      }
+    });
+
+    test('a minute\'s sprint: the best minute is it, longer ones average it '
+        'in', () {
+      final t = seconds(1800);
+      final w = <double>[
+        for (var i = 0; i < 1800; i++) i >= 600 && i < 660 ? 500 : 200,
+      ];
+      expect(bestAverageWatts(t, w, 60), closeTo(500, 1e-9));
+      expect(bestAverageWatts(t, w, 300), closeTo(260, 1e-9));
+      expect(bestAverageWatts(t, w, 1200), closeTo(215, 1e-9));
+    });
+
+    test('shorter than the window: none; just as long: its average', () {
+      final t = seconds(299);
+      final w = List<double>.filled(299, 100);
+      expect(bestAverageWatts(t, w, 300), isNull);
+      expect(bestAverageWatts(seconds(300), List.filled(300, 100), 300),
+          closeTo(100, 1e-9));
+      expect(bestAverageWatts([0], [], 60), isNull);
+    });
+
+    test('a window starting or ending between sparse samples', () {
+      // Best minute ending at the last sample, starting mid-way through
+      // the first interval: 50 s at 100 W + 10 s at 500 W.
+      expect(bestAverageWatts([0, 100, 110], [100, 500], 60),
+          closeTo(10000 / 60, 1e-9));
+      // Best minute starting at the first sample, ending mid-interval.
+      expect(bestAverageWatts([0, 10, 110], [500, 100], 60),
+          closeTo(10000 / 60, 1e-9));
+    });
+
+    test('exact wherever the window falls: against a fine brute force', () {
+      final rnd = math.Random(11);
+      final t = <double>[0];
+      final w = <double>[];
+      for (var i = 0; i < 250; i++) {
+        t.add(t.last + 0.5 + rnd.nextDouble() * 8.5);
+        w.add(rnd.nextDouble() * 600);
+      }
+      double energyAt(double x) {
+        var e = 0.0;
+        for (var i = 0; i + 1 < t.length && t[i] < x; i++) {
+          e += w[i] * (math.min(x, t[i + 1]) - t[i]);
+        }
+        return e;
+      }
+
+      for (final len in [60.0, 300.0]) {
+        var brute = 0.0;
+        for (var x = 0.0; x + len <= t.last; x += 0.25) {
+          brute = math.max(brute, (energyAt(x + len) - energyAt(x)) / len);
+        }
+        final best = bestAverageWatts(t, w, len)!;
+        // The true maximum is at least the brute force's, and at most a
+        // quarter second's worth of the highest power above it.
+        expect(best, greaterThanOrEqualTo(brute - 1e-9));
+        expect(best, lessThanOrEqualTo(brute + 600 * 0.25 / len));
+      }
+    });
+
+    test('a ride: a 5-minute climb between flat stretches', () {
+      // 7 m/s = 25.2 km/h throughout: no speeding up to speak of.
+      final p = est(ride([(3000, 7, 0), (2100, 7, 5), (3000, 7, 0)]));
+      final climb = model(7, grade: 5);
+      expect(p.best.map((b) => b.seconds), [60, 300]); // 19 min: no 20
+      expect(p.best[0].watts, closeTo(climb, climb * 0.02));
+      expect(p.best[1].watts, closeTo(climb, climb * 0.04));
+      expect(p.best[1].watts, greaterThan(p.avgWatts * 1.5));
+    });
+
+    test('a ride: a stop at a light doesn\'t end the effort', () {
+      // 150 s up, two minutes standing, 150 s up again.
+      final p = est(ride([(1050, 7, 5), (0, 120, 0), (1050, 7, 5)]));
+      final climb = model(7, grade: 5);
+      // 5 minutes of moving time, all of it climbing; getting going again
+      // adds its kinetic energy (~2 kJ ≈ 7 W). Counted over the time, the
+      // stop would be in every 5 minutes: 60 % at most.
+      expect(p.best.map((b) => b.seconds), [60, 300]);
+      expect(p.best[1].watts, closeTo(climb, climb * 0.05));
+    });
+
+    test('a ride long enough: 1, 5 and 20 minutes, steady = the average', () {
+      final p = est(ride([(10000, 25 / 3.6, 0)]));
+      expect(p.best.map((b) => b.seconds), [60, 300, 1200]);
+      for (final b in p.best) {
+        expect(b.watts, closeTo(p.avgWatts, p.avgWatts * 0.01));
+      }
     });
   });
 
@@ -289,6 +479,12 @@ void main() {
           ]),
           isNull);
       expect(meteredAvgWatts([(speedMps: 7.0, watts: null)]), isNull);
+    });
+
+    test('its highest reading', () {
+      expect(meteredMaxWatts([null, 180, 512.4, 300]), 512);
+      expect(meteredMaxWatts([null, null]), isNull);
+      expect(meteredMaxWatts([]), isNull);
     });
   });
 }

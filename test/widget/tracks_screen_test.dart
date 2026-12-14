@@ -137,6 +137,7 @@ void main() {
     expect(find.text('0:30:00'), findsOneWidget); // duration
     expect(find.byType(RideMap), findsNothing);
     expect(find.byKey(const Key('rideTabElevation')), findsNothing);
+    expect(find.byKey(const Key('rideMaxPowerTile')), findsNothing); // no meter
 
     // A sideways drag doesn't switch tabs (it would steal the map's pans).
     await tester.fling(find.text('12.00'), const Offset(-600, 0), 2000);
@@ -158,6 +159,37 @@ void main() {
         tester.getSize(find.byKey(const Key('rideElevationChart'))).height;
     expect(chartHeight, lessThan(mapHeight / 3.5));
     expect(chartHeight, greaterThan(mapHeight / 6));
+  });
+
+  testWidgets('a ride with a power meter: its average and highest reading '
+      'among the stats', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final start = DateTime.utc(2026, 6, 1, 8);
+    final id = await db.createTrack(start, name: 'Sprint');
+    for (final (i, w) in [150, 420, 200].indexed) {
+      await db.addPoint(TrackPointsCompanion.insert(
+          trackId: id,
+          time: start.add(Duration(seconds: i)),
+          latitude: 43.0,
+          longitude: 7.0 + i * 0.0001,
+          speedMps: const Value(7),
+          power: Value(w)));
+    }
+    await db.finalizeTrack(id,
+        endedAt: start.add(const Duration(seconds: 2)),
+        distanceMeters: 16,
+        durationSeconds: 2,
+        avgSpeedMps: 7,
+        maxSpeedMps: 7);
+    await pumpDetail(tester, db, id);
+    expect(find.text('AVG POWER'), findsOneWidget); // the tiles' capitals
+    expect(find.text('257'), findsOneWidget); // (150 + 420 + 200) / 3
+    final max = find.byKey(const Key('rideMaxPowerTile'));
+    expect(find.descendant(of: max, matching: find.text('MAX POWER')),
+        findsOneWidget);
+    expect(find.descendant(of: max, matching: find.text('420')),
+        findsOneWidget);
   });
 
   testWidgets('a point picked on the profile shows on the map, one tapped on '
