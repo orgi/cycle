@@ -630,6 +630,15 @@ donation link/button inside the app** (Apple only allows external donation links
 registered nonprofits; mentioning one in the store listing is risky too). Revisit only
 together with an address service (ladungsfähige Anschrift) — and with the weather: Open-Meteo's
 free API (TEMP tile) is for non-commercial apps only.
+**Donations and feedback (decided 2026-12-14): both on the GitHub page, only the feedback
+linked from the app.** Donations: **GitHub Sponsors** (`.github/FUNDING.yml` → the repo's
+"Sponsor" button, shown once Sponsors approves the profile and *Sponsorships* is ticked in the
+repo settings; README "Supporting Radl"). Feedback: the **issues page** with three issue forms
+— Problem (`bug`), Idea (`enhancement`), Question (`question`), blank issues off
+(`.github/ISSUE_TEMPLATE/`); both stores' support URL. The app's Settings → About has
+"Questions, ideas, problems" (issues) and "Source code" (repo), URLs in
+`lib/core/project_links.dart` — **never a sponsor/donate link there** (a widget test checks
+About for one). GitHub reads FUNDING.yml and the forms from `main` only.
 **OSM attribution (ODbL):** every map view shows `OsmAttribution` ("© OpenStreetMap
 contributors", taps open openstreetmap.org/copyright via the `cycle/oauth` `openUrl` channel)
 — home map **below** the bottom stats (`osmCreditLayout`): on iOS centred in the see-through
@@ -639,8 +648,9 @@ treated both as free space and hid the credit behind the A33's button bar); `Rid
 bottom-left — plus a credit tile in About. A new
 map view must show it too.
 Store-readiness work so far: Komoot upload removed (unofficial API), iOS volume keys removed
-(guideline 2.5.9), Elements map themes replaced by mapsforge's LGPL ones (licence). Still open
-(see the store-launch plan): open-source licences screen, OpenAndroMaps permission for in-app downloads, a store build
+(guideline 2.5.9), Elements map themes replaced by mapsforge's LGPL ones (licence). **The
+plan, with every step still open and who does it, is `docs/store-launch.md`** — tick items
+off there as they land. Still open: open-source licences screen, OpenAndroMaps permission for in-app downloads, a store build
 without `MANAGE_EXTERNAL_STORAGE`, privacy policy (it must name what leaves the phone: the radar's
 1024 km tiles from EUMETNET, the TEMP/WIND tiles' and the dot's wind arrow's ~2 km position + height to Open-Meteo, the radar
 snow's grid-cell centres (≥ 0.05°, where the radar sees rain in the area shown) to Open-Meteo, the
