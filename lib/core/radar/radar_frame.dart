@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'cloud_geotiff.dart';
+import 'radar_grid.dart';
 
 /// A tile of one resolution level of a radar frame.
 class RadarTileKey {
@@ -22,23 +22,105 @@ class RadarTileKey {
   String toString() => 'RadarTileKey($level, $index)';
 }
 
-/// One radar picture (OPERA: every 15 minutes) with the tiles loaded so far,
-/// packed as in `radarLevelOf`. Immutable: [withTiles] makes a new frame, so
-/// widgets can tell by identity that something changed.
+/// Whose radar pictures they are, and how they come.
+enum RadarProvider {
+  /// DWD's composite ("RV", precipitation every 5 minutes on a 1 km grid,
+  /// out 3-10 minutes after its time): Germany and ~150 km around. Its rates
+  /// are what DWD's own map shows, snow included.
+  dwd(
+    owner: 'DWD',
+    interval: Duration(minutes: 5),
+    publishDelay: Duration(minutes: 4),
+    notYetRetry: Duration(minutes: 1),
+    maxAge: Duration(minutes: 30),
+    // A frame can be 15 minutes old just before the next arrives (out up to
+    // 10 minutes after its time, seen on 15 Dec 2026), so not before 20.
+    staleAfter: Duration(minutes: 20),
+    snowAsRain: false,
+    maxTiles: 6,
+  ),
+
+  /// EUMETNET's European composite (OPERA "RATE", 2 km, every 15 minutes,
+  /// out ~12 minutes after its time): wherever DWD's doesn't reach. Its rate
+  /// is the reflectivity read as rain, also where it snows.
+  opera(
+    owner: 'EUMETNET',
+    interval: Duration(minutes: 15),
+    publishDelay: Duration(minutes: 13),
+    notYetRetry: Duration(minutes: 2),
+    maxAge: Duration(minutes: 45),
+    staleAfter: Duration(minutes: 30),
+    snowAsRain: true,
+    maxTiles: 4,
+  );
+
+  const RadarProvider({
+    required this.owner,
+    required this.interval,
+    required this.publishDelay,
+    required this.notYetRetry,
+    required this.maxAge,
+    required this.staleAfter,
+    required this.snowAsRain,
+    required this.maxTiles,
+  });
+
+  /// Who the credit names (© …).
+  final String owner;
+
+  /// A picture every [interval]; one is reliably out [publishDelay] after
+  /// its time, and asked for again every [notYetRetry] while it isn't yet.
+  final Duration interval;
+  final Duration publishDelay;
+  final Duration notYetRetry;
+
+  /// Rain moves 30-60 km/h: a picture older than [maxAge] isn't shown, and
+  /// from [staleAfter] (one missed, or more for DWD's) its age is shown
+  /// with it.
+  final Duration maxAge;
+  final Duration staleAfter;
+
+  /// Whether its rate is the reflectivity read as rain wherever it falls —
+  /// then snow is converted to snowfall when drawn.
+  final bool snowAsRain;
+
+  /// How far its rain is averaged when drawn, in pixels each way, at
+  /// [level]: DWD's full 1 km grid 4 (σ 1.4 km, the look the rider chose on
+  /// 1 km data), anything ≥ 2 km 2 (σ 2 km on OPERA's grid).
+  int smoothRadiusAt(int level) => this == dwd && level == 0 ? 4 : 2;
+
+  /// At most this many tiles for one picture (else a coarser level):
+  /// DWD's are 256 pixels (~280 km at 1 km), OPERA's 512 (1024 km at 2 km).
+  final int maxTiles;
+}
+
+/// One radar picture with the tiles loaded so far, packed as in
+/// `radarLevelOf`. Immutable: [withTiles] makes a new frame, so widgets can
+/// tell by identity that something changed.
 class RadarFrame {
   RadarFrame({
     required this.time,
     required this.image,
+    this.provider = RadarProvider.opera,
     Map<RadarTileKey, Uint8List> tiles = const {},
   }) : tiles = Map.unmodifiable(tiles);
 
   /// The observation time (UTC).
   final DateTime time;
-  final CloudGeoTiff image;
+  final RadarGrid image;
+  final RadarProvider provider;
   final Map<RadarTileKey, Uint8List> tiles;
 
-  RadarFrame withTiles(Map<RadarTileKey, Uint8List> more) =>
-      RadarFrame(time: time, image: image, tiles: {...tiles, ...more});
+  /// The level and tiles to load for [area] ([radarTilesFor]).
+  ({int level, List<int> tiles}) tilesFor(RadarArea area) =>
+      radarTilesFor(image, area, maxTiles: provider.maxTiles);
+
+  RadarFrame withTiles(Map<RadarTileKey, Uint8List> more) => RadarFrame(
+    time: time,
+    image: image,
+    provider: provider,
+    tiles: {...tiles, ...more},
+  );
 }
 
 /// The part of the map the overlay shows: a latitude/longitude box and how
@@ -78,13 +160,14 @@ class RadarArea {
 /// overviews save most of the download. If that needs more than [maxTiles]
 /// tiles, a coarser one is taken. Empty when the area is outside the image.
 ({int level, List<int> tiles}) radarTilesFor(
-  CloudGeoTiff image,
+  RadarGrid image,
   RadarArea area, {
   int maxTiles = 4,
 }) {
   var level = 0;
+  final latitude = (area.north + area.south) / 2;
   for (var l = 1; l < image.levels.length; l++) {
-    if (image.pixelSizeXOf(l) <= 2 * area.metersPerPixel) level = l;
+    if (image.pixelMetersOf(l, latitude) <= 2 * area.metersPerPixel) level = l;
   }
   while (true) {
     final tiles = _tilesOf(image, level, area);
@@ -95,7 +178,7 @@ class RadarArea {
   }
 }
 
-List<int> _tilesOf(CloudGeoTiff image, int level, RadarArea area) {
+List<int> _tilesOf(RadarGrid image, int level, RadarArea area) {
   final l = image.levels[level];
   final psx = image.pixelSizeXOf(level), psy = image.pixelSizeYOf(level);
   var minCol = double.infinity, maxCol = -double.infinity;

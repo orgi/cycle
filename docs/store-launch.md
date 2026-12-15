@@ -131,7 +131,7 @@ iOS:
   - ads: none
   - content rating (IARC questionnaire)
   - target audience: not children
-  - data safety form (approximate location to Open-Meteo, the radar tile to EUMETNET,
+  - data safety form (approximate location to Open-Meteo, the radar tiles to DWD and EUMETNET,
     nothing collected by you)
   - health apps declaration (activity tracking)
   - **foreground service declaration**: the *location* type for ride recording, with a

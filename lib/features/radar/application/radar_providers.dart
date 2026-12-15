@@ -4,15 +4,23 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/radar/dwd_radar_source.dart';
 import '../../../core/radar/radar_frame.dart';
 import '../../../core/radar/radar_raster.dart';
 import '../../../core/radar/radar_source.dart';
 import '../../dashboard/application/app_foreground_providers.dart';
 import '../../settings/application/settings_providers.dart';
 
-/// Where radar frames come from. Overridable in tests (and the emulator GUI
-/// test, which has no business downloading real radar).
-final radarSourceProvider = Provider<RadarSource>((ref) => OperaRadarSource());
+/// Where radar frames come from: DWD's composite first. Overridable in
+/// tests (and the emulator GUI test, which has no business downloading real
+/// radar).
+final radarSourceProvider = Provider<RadarSource>((ref) => DwdRadarSource());
+
+/// Where the radar comes from beyond DWD's reach (and while DWD's has
+/// nothing): OPERA's European composite. Overridable in tests.
+final radarFallbackSourceProvider = Provider<RadarSource>(
+  (ref) => OperaRadarSource(),
+);
 
 /// The clock the radar uses (frame times, ages). Overridable in tests.
 final radarClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
@@ -32,7 +40,7 @@ enum RadarStatus {
   /// Looking for the first picture.
   loading,
 
-  /// A picture is shown (see [RadarState.frame] for its time).
+  /// A picture is shown (see [RadarState.shown] for its time).
   ready,
 
   /// The server answered, but has no recent picture.
@@ -43,58 +51,80 @@ enum RadarStatus {
 }
 
 class RadarState {
-  const RadarState(this.status, [this.frame]);
+  const RadarState(
+    this.status, [
+    this.frame,
+    this.fallback,
+    this.primaryDrawn = true,
+  ]);
 
+  /// Of the picture as a whole: DWD's, or OPERA's while DWD has none.
   final RadarStatus status;
 
-  /// The newest picture, with the tiles loaded so far. Null while there's
-  /// none, or the last one got older than [RadarController.maxAge].
+  /// DWD's newest picture, with the tiles loaded so far. Null while there's
+  /// none, or the last one got older than its [RadarProvider.maxAge].
   final RadarFrame? frame;
+
+  /// OPERA's, only while the map shows somewhere DWD's doesn't reach (or
+  /// DWD has no picture).
+  final RadarFrame? fallback;
+
+  /// The last picture drawn had some of DWD's in it (false: the map shows
+  /// only places beyond DWD's coverage, drawn from OPERA's).
+  final bool primaryDrawn;
+
+  /// The frames to draw, DWD's first.
+  List<RadarFrame> get frames => [?frame, ?fallback];
+
+  /// The frames whose pictures the map shows, DWD's first: the credit's.
+  List<RadarFrame> get drawn => [
+    if (frame != null && (primaryDrawn || fallback == null)) frame!,
+    ?fallback,
+  ];
+
+  /// The picture whose time the map shows.
+  RadarFrame? get shown => drawn.firstOrNull;
 }
 
 /// The rain radar shown over the home map.
 ///
 /// While the overlay is switched on (`AppSettings.radarOverlay`) and the app
-/// is in the foreground, it fetches the newest OPERA picture, and the next
-/// one when that should be out (every 15 minutes, ~12 minutes after its
-/// observation time). Only the tiles of the area the map shows
-/// ([request]) are downloaded. Nothing runs in the background or while it's
+/// is in the foreground, it fetches DWD's newest picture, and the next one
+/// when that should be out (every 5 minutes, 3-8 minutes after its time).
+/// Only the tiles of the area the map shows ([request]) are downloaded.
+/// OPERA's European picture (every 15 minutes) is fetched only while the
+/// map shows somewhere beyond DWD's coverage ([coverage], from the drawn
+/// picture) or DWD has none. Nothing runs in the background or while it's
 /// off.
 final radarControllerProvider = NotifierProvider<RadarController, RadarState>(
   RadarController.new,
 );
 
 class RadarController extends Notifier<RadarState> {
-  /// Pictures come every 15 minutes.
-  static const interval = kRadarInterval;
-
-  /// How long after its observation time a picture is reliably out (on
-  /// 14 Dec 2026 every one appeared 12 minutes after, to the second).
-  static const publishDelay = Duration(minutes: 13);
-
   /// A failed or empty check is retried after this.
   static const retryAfter = Duration(minutes: 2);
-
-  /// Rain moves 30-60 km/h: an older picture isn't shown at all. (The
-  /// newest is 13-28 minutes old; this lets one be missed.)
-  static const maxAge = Duration(minutes: 45);
-
-  /// The age from which the picture's time is shown as stale: the newest
-  /// is at most 28 minutes old, so the one after it was missed.
-  static const staleAfter = Duration(minutes: 30);
 
   /// A tile that failed isn't asked for again before this (the map asks on
   /// every move, up to once a frame).
   static const tileRetryAfter = Duration(seconds: 30);
 
-  Timer? _timer;
-  final Map<RadarTileKey, DateTime> _failedAt = {};
-  Future<void>? _refreshing;
-  Future<void>? _loadingTiles;
+  late final _Feed _primary = _Feed(
+    this,
+    () => ref.read(radarSourceProvider),
+    () => _active,
+  );
+  late final _Feed _fallback = _Feed(
+    this,
+    () => ref.read(radarFallbackSourceProvider),
+    () => _active && _fallbackNeeded,
+  );
   RadarArea? _area;
+
+  /// The drawn picture reached beyond DWD's coverage; it had some of DWD's.
+  bool _beyondPrimary = false;
+  bool _primaryDrawn = true;
   bool _disposed = false;
 
-  RadarSource get _source => ref.read(radarSourceProvider);
   DateTime _now() => ref.read(radarClockProvider)();
 
   @override
@@ -104,34 +134,128 @@ class RadarController extends Notifier<RadarState> {
     _disposed = false;
     ref.onDispose(() {
       _disposed = true;
-      _timer?.cancel();
-      _timer = null;
+      _primary.stop();
+      _fallback.stop();
     });
-    if (!enabled) return _last = const RadarState(RadarStatus.off);
+    if (!enabled) {
+      _primary.clear();
+      _fallback.clear();
+      _beyondPrimary = false;
+      _primaryDrawn = true;
+      return const RadarState(RadarStatus.off);
+    }
     // Back from the background (or the switch flipped): check at once; the
     // picture shown before stays until a newer one is in.
     scheduleMicrotask(() {
-      if (!_disposed && foreground) unawaited(refresh());
+      if (_disposed || !foreground) return;
+      unawaited(_primary.refresh());
+      if (_fallbackNeeded) unawaited(_fallback.refresh());
     });
-    final previous = _last;
-    return _last = previous.frame != null
-        ? previous
-        : const RadarState(RadarStatus.loading);
-  }
-
-  /// The state, also across a rebuild (Riverpod reuses this notifier).
-  RadarState _last = const RadarState(RadarStatus.off);
-
-  @override
-  set state(RadarState value) {
-    _last = value;
-    super.state = value;
+    return _compose();
   }
 
   bool get _active =>
       !_disposed &&
       ref.read(settingsProvider).radarOverlay &&
       ref.read(appForegroundProvider);
+
+  /// OPERA is needed beyond DWD's coverage, and wherever DWD has failed.
+  bool get _fallbackNeeded =>
+      _beyondPrimary ||
+      (_primary.frame == null &&
+          (_primary.status == RadarStatus.offline ||
+              _primary.status == RadarStatus.unavailable));
+
+  RadarState _compose() {
+    final now = _now();
+    RadarFrame? fresh(RadarFrame? f) =>
+        f != null && now.difference(f.time) <= f.provider.maxAge ? f : null;
+    final primary = fresh(_primary.frame);
+    final fallback = _fallbackNeeded ? fresh(_fallback.frame) : null;
+    final status = primary != null || fallback == null
+        ? _primary.status
+        : _fallback.status;
+    return RadarState(status, primary, fallback, _primaryDrawn);
+  }
+
+  void _publish() {
+    if (_disposed || !ref.read(settingsProvider).radarOverlay) return;
+    state = _compose();
+    // DWD failing, or the map going beyond it, makes OPERA needed: start it
+    // if it isn't running.
+    if (_fallbackNeeded && _active && _fallback.idle) {
+      unawaited(_fallback.refresh());
+    }
+  }
+
+  /// Looks for pictures newer than the ones shown and loads them with the
+  /// tiles of the last requested area.
+  Future<void> refresh() async {
+    await _primary.refresh();
+    if (_fallbackNeeded) await _fallback.refresh();
+  }
+
+  /// The overlay shows [area]: load the current pictures' tiles for it.
+  void request(RadarArea area) {
+    _area = area;
+    if (!_active) return;
+    _primary.requestTiles(area);
+    if (_fallbackNeeded) _fallback.requestTiles(area);
+  }
+
+  /// What the overlay's picture found: whether some of it is beyond DWD's
+  /// coverage, where OPERA's picture is drawn instead, and whether any of it
+  /// is DWD's.
+  void coverage({required bool beyondPrimary, bool primaryDrawn = true}) {
+    if (beyondPrimary == _beyondPrimary && primaryDrawn == _primaryDrawn) {
+      return;
+    }
+    _beyondPrimary = beyondPrimary;
+    _primaryDrawn = primaryDrawn;
+    if (!_fallbackNeeded) _fallback.stop();
+    _publish();
+  }
+}
+
+/// One radar's pictures: the newest frame, its tiles, and when to look for
+/// the next one.
+class _Feed {
+  _Feed(this.owner, this._sourceOf, this._isActive);
+
+  final RadarController owner;
+  final RadarSource Function() _sourceOf;
+  final bool Function() _isActive;
+
+  RadarFrame? frame;
+  RadarStatus status = RadarStatus.loading;
+  Timer? _timer;
+  DateTime? _dueAt;
+  final Map<RadarTileKey, DateTime> _failedAt = {};
+  Future<void>? _refreshing;
+  Future<void>? _loadingTiles;
+
+  RadarSource get _source => _sourceOf();
+  DateTime _now() => owner._now();
+  bool get _active => _isActive();
+
+  /// Neither checking nor waiting to check.
+  bool get idle => _refreshing == null && !(_timer?.isActive ?? false);
+
+  /// A newer picture should be out by now.
+  bool get _due => _dueAt == null || !_now().isBefore(_dueAt!);
+
+  void stop() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  void clear() {
+    stop();
+    frame = null;
+    status = RadarStatus.loading;
+    _dueAt = null;
+    _failedAt.clear();
+  }
 
   /// Looks for a picture newer than the one shown and loads it with the
   /// tiles of the last requested area. Single-flight.
@@ -140,45 +264,65 @@ class RadarController extends Notifier<RadarState> {
   });
 
   Future<void> _refresh() async {
-    _timer?.cancel();
+    stop();
     if (!_active) return;
-    final current = state.frame;
+    final source = _source;
+    final provider = source.provider;
+    final current = frame;
+    if (current != null && !_due) {
+      // The next isn't out yet: just the tiles, and wait for it.
+      final area = owner._area;
+      if (area != null) requestTiles(area);
+      _schedule(_dueAt!.difference(_now()));
+      return;
+    }
     try {
-      for (final time in radarCandidateTimes(_now())) {
-        if (current != null && !time.isAfter(current.time)) break;
-        final image = await _source.header(time);
-        if (!_active) return;
-        if (image == null) continue;
-        _failedAt.clear();
-        var frame = RadarFrame(time: time, image: image);
-        final area = _area;
-        if (area != null) frame = await _withTilesFor(frame, area);
-        if (!_active) return;
-        state = RadarState(RadarStatus.ready, frame);
-        _schedule(time.add(interval + publishDelay).difference(_now()));
+      final found = await source.newest(_now(), after: current?.time);
+      if (!_active) return;
+      if (found == null || _now().difference(found.time) > provider.maxAge) {
+        // Nothing newer (yet), or nothing recent at all.
+        _keepOrDrop(
+          current == null ? RadarStatus.unavailable : RadarStatus.ready,
+          provider,
+          retry: provider.notYetRetry,
+        );
         return;
       }
-      // Nothing newer.
-      _keepOrDrop(
-        current == null ? RadarStatus.unavailable : RadarStatus.ready,
+      _failedAt.clear();
+      var next = RadarFrame(
+        time: found.time,
+        image: found.grid,
+        provider: provider,
       );
+      final area = owner._area;
+      if (area != null) next = await _withTilesFor(next, area);
+      if (!_active) return;
+      frame = next;
+      status = RadarStatus.ready;
+      _dueAt = found.time.add(provider.interval + provider.publishDelay);
+      owner._publish();
+      _schedule(_dueAt!.difference(_now()));
     } on RadarUnreachable {
-      _keepOrDrop(RadarStatus.offline);
+      _keepOrDrop(RadarStatus.offline, provider);
     } on FormatException {
-      _keepOrDrop(RadarStatus.unavailable);
+      _keepOrDrop(RadarStatus.unavailable, provider);
     }
   }
 
   /// Keeps the current picture (unless it's too old) and tries again later.
-  void _keepOrDrop(RadarStatus status) {
+  void _keepOrDrop(
+    RadarStatus next,
+    RadarProvider provider, {
+    Duration retry = RadarController.retryAfter,
+  }) {
     if (!_active) return;
-    final frame = state.frame;
-    final fresh = frame != null && _now().difference(frame.time) <= maxAge;
-    state = RadarState(
-      fresh && status == RadarStatus.ready ? RadarStatus.ready : status,
-      fresh ? frame : null,
-    );
-    _schedule(retryAfter);
+    final shown = frame;
+    final fresh =
+        shown != null && _now().difference(shown.time) <= provider.maxAge;
+    status = fresh && next == RadarStatus.ready ? RadarStatus.ready : next;
+    frame = fresh ? shown : null;
+    owner._publish();
+    _schedule(retry);
   }
 
   void _schedule(Duration delay) {
@@ -191,16 +335,16 @@ class RadarController extends Notifier<RadarState> {
   }
 
   /// The overlay shows [area]: load the current picture's tiles for it.
-  void request(RadarArea area) {
-    _area = area;
-    final frame = state.frame;
-    if (frame == null || !_active) return;
-    final (:level, :tiles) = radarTilesFor(frame.image, area);
+  void requestTiles(RadarArea area) {
+    final shown = frame;
+    if (shown == null || !_active) return;
+    final (:level, :tiles) = shown.tilesFor(area);
     final now = _now();
     if (tiles.every((i) {
       final key = RadarTileKey(level, i);
-      return frame.tiles.containsKey(key) ||
-          (_failedAt[key]?.add(tileRetryAfter).isAfter(now) ?? false);
+      return shown.tiles.containsKey(key) ||
+          (_failedAt[key]?.add(RadarController.tileRetryAfter).isAfter(now) ??
+              false);
     })) {
       return;
     }
@@ -210,39 +354,41 @@ class RadarController extends Notifier<RadarState> {
   Future<void> _loadTiles() async {
     // Loop: the map may have moved on while tiles were loading.
     while (true) {
-      final frame = state.frame, area = _area;
-      if (frame == null || area == null || !_active) return;
-      final loaded = await _withTilesFor(frame, area);
+      final shown = frame, area = owner._area;
+      if (shown == null || area == null || !_active) return;
+      final loaded = await _withTilesFor(shown, area);
       if (!_active) return;
       // Only if no newer picture replaced it meanwhile.
-      if (identical(state.frame, frame)) {
-        if (identical(loaded, frame)) return;
-        state = RadarState(state.status, loaded);
+      if (identical(frame, shown)) {
+        if (identical(loaded, shown)) return;
+        frame = loaded;
+        owner._publish();
       }
-      if (_area == area) return;
+      if (owner._area == area) return;
     }
   }
 
-  /// [frame] plus its missing tiles for [area]. A tile that fails to load is
+  /// [shown] plus its missing tiles for [area]. A tile that fails to load is
   /// left out (drawn as nothing) and tried again on the next request.
-  Future<RadarFrame> _withTilesFor(RadarFrame frame, RadarArea area) async {
-    final (:level, :tiles) = radarTilesFor(frame.image, area);
+  Future<RadarFrame> _withTilesFor(RadarFrame shown, RadarArea area) async {
+    final (:level, :tiles) = shown.tilesFor(area);
     final now = _now();
     final missing = [
       for (final i in tiles)
-        if (!frame.tiles.containsKey(RadarTileKey(level, i)) &&
+        if (!shown.tiles.containsKey(RadarTileKey(level, i)) &&
             !(_failedAt[RadarTileKey(level, i)]
-                    ?.add(tileRetryAfter)
+                    ?.add(RadarController.tileRetryAfter)
                     .isAfter(now) ??
                 false))
           RadarTileKey(level, i),
     ];
-    if (missing.isEmpty) return frame;
+    if (missing.isEmpty) return shown;
+    final source = _source;
     final loaded = <RadarTileKey, Uint8List>{};
     await Future.wait(
       missing.map((key) async {
         try {
-          loaded[key] = await _source.tile(frame.time, frame.image, key);
+          loaded[key] = await source.tile(shown.time, shown.image, key);
           _failedAt.remove(key);
         } on RadarUnreachable {
           _failedAt[key] = _now();
@@ -251,6 +397,6 @@ class RadarController extends Notifier<RadarState> {
         }
       }),
     );
-    return loaded.isEmpty ? frame : frame.withTiles(loaded);
+    return loaded.isEmpty ? shown : shown.withTiles(loaded);
   }
 }

@@ -39,5 +39,6 @@ package's full licence text ships with its source (see `pubspec.lock` for the ex
 | Detailed map styles (`assets/render_themes/detailed*.xml`) and their symbols | LGPL-3.0 | Unmodified from mapsforge_flutter; see each file's header. |
 | Other Dart/Flutter packages | MIT, BSD-2/3-Clause, Apache-2.0 | |
 | OpenStreetMap map data (bundled Monaco demo map, downloaded maps) | ODbL 1.0 | © OpenStreetMap contributors. |
-| Rain radar (OPERA radar composite, downloaded while the radar is on; the heads of two frames are test fixtures) | CC BY 4.0 | © EUMETNET. Reprojected and recoloured by Radl. |
+| Rain radar (DWD's radar composite RV, from DWD's map server maps.dwd.de, downloaded while the radar is on; three small answers are test fixtures) | CC BY 4.0 | Deutscher Wetterdienst (DWD). Smoothed and recoloured by Radl. |
+| Rain radar beyond DWD's radars (OPERA radar composite, downloaded while the radar is on and the map shows places DWD's doesn't cover; the heads of two frames are test fixtures) | CC BY 4.0 | © EUMETNET. Reprojected and recoloured by Radl. |
 | Temperature and wind for the TEMP and WIND tiles, rain or snow for the rain radar's snow, the forecast along a followed route (Open-Meteo forecast API, downloaded while the tile, the radar or the route's WEATHER tile is shown), and each finished ride's weather with "Weather for rides" on (forecast API for the last 60 days, Historical Forecast API before) | CC BY 4.0 | Weather data by Open-Meteo.com. Free for non-commercial apps (no subscriptions or ads). |

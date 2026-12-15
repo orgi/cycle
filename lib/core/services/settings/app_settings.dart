@@ -152,7 +152,8 @@ class AppSettings {
   /// default; without places it does nothing.
   final bool placesEnabled;
 
-  /// Whether the home map shows the rain radar (EUMETNET's OPERA composite).
+  /// Whether the home map shows the rain radar (DWD's composite, OPERA's
+  /// beyond it).
   /// Off by default: it downloads a radar picture every 5 minutes while the
   /// app is open.
   final bool radarOverlay;

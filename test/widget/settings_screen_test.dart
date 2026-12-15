@@ -207,6 +207,8 @@ void main() {
     await pumpSettings(tester, store);
     final wind = find.byKey(const Key('windArrowSwitch'));
     await tester.scrollUntilVisible(wind, 200);
+    await tester.ensureVisible(wind);
+    await tester.pumpAndSettle();
     expect(tester.widget<SwitchListTile>(wind).value, isFalse);
     expect(find.descendant(of: wind, matching: find.textContaining('Open-Meteo')),
         findsOneWidget);
@@ -290,12 +292,22 @@ void main() {
         find.descendant(
             of: osm, matching: find.textContaining('© OpenStreetMap contributors')),
         findsOneWidget);
-    // The radar's CC BY credit: source, licence, and that Radl changed it.
+    // The radars' CC BY credits: source, licence, and that Radl changed it.
     final radar = find.byKey(const Key('radarCreditTile'));
     await tester.scrollUntilVisible(radar, 300);
-    expect(find.descendant(of: radar, matching: find.textContaining('EUMETNET')),
+    expect(
+        find.descendant(
+            of: radar, matching: find.textContaining('Deutscher Wetterdienst')),
         findsOneWidget);
     expect(find.descendant(of: radar, matching: find.textContaining('CC BY 4.0')),
+        findsOneWidget);
+    expect(find.descendant(of: radar, matching: find.textContaining('Smoothed')),
+        findsOneWidget);
+    final opera = find.byKey(const Key('radarOperaCreditTile'));
+    await tester.scrollUntilVisible(opera, 300);
+    expect(find.descendant(of: opera, matching: find.textContaining('EUMETNET')),
+        findsOneWidget);
+    expect(find.descendant(of: opera, matching: find.textContaining('CC BY 4.0')),
         findsOneWidget);
     expect(
         find.descendant(of: radar, matching: find.textContaining('recoloured')),
@@ -354,6 +366,8 @@ void main() {
       await pumpSettings(tester, FakeSettingsStore());
       final tile = find.byKey(const Key('sourceCodeTile'));
       await tester.scrollUntilVisible(tile, 300);
+      await tester.ensureVisible(tile);
+      await tester.pumpAndSettle();
       expect(find.descendant(of: tile, matching: find.textContaining('GPL')),
           findsOneWidget);
       await tester.tap(tile);

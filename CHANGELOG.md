@@ -8,6 +8,18 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-15
+
+### Changed
+- The rain radar now comes from DWD (Deutscher Wetterdienst) — Germany and ~150 km around
+  it — every 5 minutes instead of 15, 5-10 minutes after its time instead of 12, and
+  1 km sharp. It's the picture DWD's own radar map shows. On 14 Dec 2026 the European
+  composite drawn before showed rain in Alpine valleys where every rain gauge stayed dry
+  and missed light rain that fell elsewhere; DWD's agreed with 75 of 90 gauges in southern
+  Bavaria, the European one with 57-63. Beyond DWD's radars (Vienna, Graz, Carinthia,
+  South Tyrol…) the European picture (EUMETNET) is still drawn, and downloaded only while
+  the map shows such places. The credit line says whose picture is shown.
+
 ### Added
 - Settings → About links to Radl's GitHub page: "Questions, ideas, problems" opens the
   issues page, the one place to report a problem, suggest an idea or ask a question (each
@@ -1136,7 +1148,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.31.0...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/orgi/cycle/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/orgi/cycle/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/orgi/cycle/compare/v0.29.1...v0.30.0
 [0.29.1]: https://github.com/orgi/cycle/compare/v0.29.0...v0.29.1

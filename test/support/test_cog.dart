@@ -226,3 +226,162 @@ MockClient rangeServingClient(
     return http.Response.bytes(body.sublist(start, end + 1), 206);
   });
 }
+
+/// Builds a small GeoTIFF on a WGS 84 latitude/longitude grid, laid out like
+/// DWD's map server answers a WCS request: big-endian classic TIFF, one
+/// float32 sample per pixel, tiled ([tile]) or in strips of [rowsPerStrip],
+/// Deflate or none, a model transformation (or a tie point and pixel scale
+/// with [transform] off), GDAL no-data. [sample] gives the value at
+/// (col, row).
+Uint8List buildTestGeographicTiff({
+  int width = 20,
+  int height = 10,
+  double west = 11.0,
+  double north = 48.5,
+  double lonStep = 0.013,
+  double latStep = 0.009,
+  int? tile = 16,
+  int rowsPerStrip = 4,
+  bool deflate = true,
+  bool transform = true,
+  bool littleEndian = false,
+  int modelType = 2,
+  int geographicType = 4326,
+  String noData = '4.294967296E9',
+  required double Function(int col, int row) sample,
+}) {
+  final e = littleEndian ? Endian.little : Endian.big;
+  // The image's chunks: tiles (padded to full size) or strips.
+  final chunks = <Uint8List>[];
+  void addChunk(int x0, int y0, int w, int h) {
+    final raw = ByteData(w * h * 4);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final col = x0 + x, row = y0 + y;
+        final v = col < width && row < height ? sample(col, row) : 0.0;
+        raw.setFloat32((y * w + x) * 4, v, e);
+      }
+    }
+    final bytes = raw.buffer.asUint8List();
+    chunks.add(deflate ? Uint8List.fromList(zlib.encode(bytes)) : bytes);
+  }
+
+  if (tile != null) {
+    for (var ty = 0; ty * tile < height; ty++) {
+      for (var tx = 0; tx * tile < width; tx++) {
+        addChunk(tx * tile, ty * tile, tile, tile);
+      }
+    }
+  } else {
+    for (var y = 0; y < height; y += rowsPerStrip) {
+      addChunk(0, y, width, rowsPerStrip.clamp(0, height - y));
+    }
+  }
+  final entries = <(int, int, Object)>[
+    (256, 3, [width]),
+    (257, 3, [height]),
+    (258, 3, [32]),
+    (259, 3, [deflate ? 8 : 1]),
+    (262, 3, [1]),
+    (277, 3, [1]),
+    (284, 3, [1]),
+    if (tile != null) ...[
+      (322, 3, [tile]),
+      (323, 3, [tile]),
+      (324, 4, List<int>.filled(chunks.length, 0)),
+      (325, 4, [for (final c in chunks) c.length]),
+    ] else ...[
+      (273, 4, List<int>.filled(chunks.length, 0)),
+      (278, 3, [rowsPerStrip]),
+      (279, 4, [for (final c in chunks) c.length]),
+    ],
+    (339, 3, [3]),
+    if (!transform) ...[
+      (33550, 12, [lonStep, latStep, 0.0]),
+      (33922, 12, [0.0, 0.0, 0.0, west, north, 0.0]),
+    ],
+    if (transform)
+      (34264, 12, [
+        lonStep, 0.0, 0.0, west, //
+        0.0, -latStep, 0.0, north,
+        0.0, 0.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 1.0,
+      ]),
+    (34735, 3, [1, 1, 0, 3, 1024, 0, 1, modelType, 1025, 0, 1, 1, 2048, 0, 1,
+        geographicType]),
+    (42113, 2, '$noData\u0000'),
+  ];
+  int sizeOf(int type) => switch (type) { 2 => 1, 3 => 2, 4 => 4, _ => 8 };
+  int countOf(Object v) => v is String ? v.length : (v as List).length;
+
+  var pos = 8 + 2 + entries.length * 12 + 4;
+  final dataAt = <int, int>{};
+  for (var i = 0; i < entries.length; i++) {
+    final (_, type, v) = entries[i];
+    final size = sizeOf(type) * countOf(v);
+    if (size > 4) {
+      dataAt[i] = pos;
+      pos += size + (size.isOdd ? 1 : 0);
+    }
+  }
+  final chunkAt = <int>[];
+  for (final c in chunks) {
+    chunkAt.add(pos);
+    pos += c.length;
+  }
+  final offsetsTag = tile != null ? 324 : 273;
+  final oi = entries.indexWhere((x) => x.$1 == offsetsTag);
+  entries[oi] = (offsetsTag, 4, chunkAt);
+
+  final out = ByteData(pos);
+  out.setUint8(0, littleEndian ? 0x49 : 0x4D);
+  out.setUint8(1, littleEndian ? 0x49 : 0x4D);
+  out.setUint16(2, 42, e);
+  out.setUint32(4, 8, e);
+  void put(int at, int type, Object v) {
+    if (v is String) {
+      for (var i = 0; i < v.length; i++) {
+        out.setUint8(at + i, v.codeUnitAt(i));
+      }
+      return;
+    }
+    final list = v as List;
+    for (var i = 0; i < list.length; i++) {
+      switch (type) {
+        case 3:
+          out.setUint16(at + i * 2, list[i] as int, e);
+        case 4:
+          out.setUint32(at + i * 4, list[i] as int, e);
+        default:
+          out.setFloat64(at + i * 8, (list[i] as num).toDouble(), e);
+      }
+    }
+  }
+
+  var p = 8;
+  out.setUint16(p, entries.length, e);
+  p += 2;
+  for (var i = 0; i < entries.length; i++) {
+    final (tag, type, v) = entries[i];
+    out.setUint16(p, tag, e);
+    out.setUint16(p + 2, type, e);
+    out.setUint32(p + 4, countOf(v), e);
+    final at = dataAt[i];
+    if (at != null) {
+      out.setUint32(p + 8, at, e);
+      put(at, type, v);
+    } else {
+      put(p + 8, type, v);
+    }
+    p += 12;
+  }
+  out.setUint32(p, 0, e);
+  for (var i = 0; i < chunks.length; i++) {
+    out.buffer.asUint8List().setRange(
+      chunkAt[i],
+      chunkAt[i] + chunks[i].length,
+      chunks[i],
+    );
+  }
+  return out.buffer.asUint8List();
+}

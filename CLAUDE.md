@@ -539,8 +539,10 @@ When installing the app using adb, NEVER uninstall the existing app to avoid dat
   transition — a single global flag meant `RecordingController.stop()` released the screen
   out from under a running region download (screen sleeps → OS suspends the app → download
   drops, resuming from its `.part` file only on retry).
-* **Rain radar** (0.18.0): EUMETNET's **OPERA** European composite (CC BY 4.0, no account,
-  no key), not DWD and not RainViewer — see the milestone entry for why and how.
+* **Rain radar** (0.18.0; DWD first since 0.32.0): **DWD**'s radar composite RV from its
+  map server `maps.dwd.de` where it reaches, EUMETNET's **OPERA** European composite beyond
+  it (both CC BY 4.0, no account, no key), not RainViewer — see the milestone entry for why
+  and how.
 * **Weather (TEMP tile 0.19.0, radar snow 0.20.0, along the route 0.21.0, per ride 0.27.0):** **Open-Meteo**'s forecast API (no key, data CC BY 4.0,
   in Germany DWD's ICON-D2) — for a ride older than 60 days its **Historical Forecast API**
   (`historical-forecast-api.open-meteo.com`, the same models' archived hours, 2021 → the last
@@ -652,7 +654,8 @@ Store-readiness work so far: Komoot upload removed (unofficial API), iOS volume 
 plan, with every step still open and who does it, is `docs/store-launch.md`** — tick items
 off there as they land. Still open: open-source licences screen, OpenAndroMaps permission for in-app downloads, a store build
 without `MANAGE_EXTERNAL_STORAGE`, privacy policy (it must name what leaves the phone: the radar's
-1024 km tiles from EUMETNET, the TEMP/WIND tiles' and the dot's wind arrow's ~2 km position + height to Open-Meteo, the radar
+tiles — DWD's ~250 km ones from maps.dwd.de (its newest time asked at a fixed point in the middle of
+Germany), EUMETNET's 1024 km ones beyond DWD's coverage — the TEMP/WIND tiles' and the dot's wind arrow's ~2 km position + height to Open-Meteo, the radar
 snow's grid-cell centres (≥ 0.05°, where the radar sees rain in the area shown) to Open-Meteo, the
 followed route's points every 5 km (~2 km grid) with their heights to Open-Meteo for the WEATHER tile,
 and with "Weather for rides" on every ride's places every 10 km (~2 km grid) with heights and its
@@ -1447,7 +1450,49 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
   "Rain radar" + "Manage maps…" — the layers icon used to open Manage maps directly; it's
   filled while the radar is on) or Settings → Appearance (`AppSettings.radarOverlay`, off by
   default). Home map only.
-  * **Source: OPERA RATE** (surface rain rate in mm/h, 2 km, a frame every 15 min, out
+  * **Source: DWD's composite first, OPERA beyond it** (0.32.0; `DwdRadarSource`,
+    `radar_grid.dart`). The rider compared again (14 Dec 2026 ~21:00 UTC: DWD's map light
+    rain, the app none, for 20 min). Not timing, smoothing or projection — OPERA's data:
+    against DWD's 10-min rain gauges (90 stations in southern Bavaria, opendata.dwd.de
+    "now"), the stations whose wet/dry agreed were DWD's WMS 75/78 (21:00/21:15), OPERA RATE
+    raw 57/69, as the app drew it 63/70, **DWD's data through the app's own drawing 74/78**
+    (`.cache/compare/radar/`; OPERA had rain in the Alpine valleys — Krün, Kreuth,
+    Lenggries, Garmisch — and missed Inzell, Samerberg, Bad Feilnbach). Overlap (IoU) OPERA vs
+    DWD peaked at zero time shift (~0.75). **The API** (GeoServer): newest time = WMS 1.1.1
+    `GetFeatureInfo` on `dwd:Niederschlagsradar` at a **fixed point** (51.0 N 10.5 E, never the
+    rider's), its `REFERENCE_TIME` (the newest analysis, 3-10 min old; the layer's default
+    `TIME` is a **forecast** frame — the product runs to +2 h, the planned nowcast); tiles =
+    WCS 2.0.1 `GetCoverage` of `dwd__Niederschlagsradar` (= `Radar_rv_product_1x1km_ger`,
+    field RV_ANALYSIS) with `subset=Lat(s,n)`, `Long(w,e)`, `time("ISO")`,
+    `geotiff:compression=Deflate`, below level 0 `scaleSize=i(W),j(H)`. The answer is a
+    big-endian tiled Deflate float32 GeoTIFF, georeferenced by ModelTransformation (34264),
+    EPSG 4326, on the server's own grid (~0.0129° × 0.0087°, the box widened ~3 % each side),
+    so `readGeographicTiff` (`cloud_geotiff.dart`) reads it and `packTile` takes each tile
+    pixel's centre from it. **Values: mm per 5 min** (×12 = mm/h, checked against the WMS
+    class edges); 0 or -0.001 = nothing detected, **-999 = no coverage** (Vienna, Graz,
+    Klagenfurt, Bozen, Lienz), 4294967296 = the GeoTIFF's no-data beyond the composite.
+    `DwdRadarSource.grid` is our own `LatLonGrid` (1.47 E / 56.21 N, 0.013° × 0.009° ≈ 1 km,
+    1326 × 1167, 256 px tiles ≈ 280 × 250 km, 4 levels to one 166 × 146 tile). Requests are
+    usually 0.2-0.3 s; transient HTTP 500s and TLS handshake failures happen (→
+    `RadarUnreachable`, tiles retried after 30 s). A Munich tile in rain ~60 KB, a dry one
+    ~1.5 KB. `RadarProvider` (`radar_frame.dart`) carries each source's timing: DWD every
+    5 min, out after 4 (next check at frame + 9), a minute between "not yet" checks, kept
+    30 min, amber after 20 (on 15 Dec 2026 frames came 10 min late, so a frame was 15 min old
+    just before the next), ≤ 6 tiles, **not** read as snow (`snowAsRain` false: RV is DWD's
+    map's own value, snow included; the stars still show), smoothed **4 pixels each way at
+    level 0** (σ 1.4 km, the look the rider chose on 1 km DBZH), 2 at coarser levels; OPERA
+    as below. **Two layers in one picture** (`RadarRasterJob.layers`, `RadarRasterLayer`):
+    each place comes from the first layer that covers it — outside its grid or mostly no
+    coverage → the next; a first-layer tile still loading draws **nothing**, not OPERA's
+    picture; grey only where every layer is exhausted and one said no coverage.
+    `RadarRaster.beyondFirst`/`layersUsed` go back to the controller (`coverage(beyondPrimary:,
+    primaryDrawn:)`), which fetches OPERA (`radarFallbackSourceProvider`, its own `_Feed`)
+    **only while the picture reaches beyond DWD's coverage, or DWD has no picture**
+    (offline/unavailable), and drops it again otherwise. `RadarState.frame` = DWD's,
+    `.fallback` = OPERA's (only while needed), `.drawn` = those whose pictures are on the map
+    (the credit's and the time's — over Monaco only OPERA's). Drawing cost with DWD's 9 taps
+    (JIT, rain over half the area, 468 × 1024): 48-76 ms at zoom 9-15.
+  * **Beyond DWD: OPERA RATE** (surface rain rate in mm/h, 2 km, a frame every 15 min, out
     **12 min** after its time — on 14 Dec 2026 every one to the second — kept 24 h) from
     `https://s3.r1.cloud.eumetsat.int/openradar-24h/`, file name from the clock
     (`OPERA@YYYYMMDDTHHMM@0@RATE.tiff`, `OperaRadarSource.pathOf`), no listing call (the
@@ -1544,26 +1589,33 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     re-renders only on leaving that area, a zoom change or a new frame/tiles, and keeps the
     old image (scaled) meanwhile. `decodeImageFromPixels` with `rgba8888` takes
     **premultiplied** alpha (`radarRgbaTable`).
-  * **When it downloads** (`RadarController`): only while on **and** the app is in the
-    foreground (`appForegroundProvider`, shared with the TEMP tile); on switch-on / coming back it checks at once,
-    then at frame time + 28 min (the next frame's 15 + 13), retrying every 2 min when the
-    server is unreachable or has nothing; `radarCandidateTimes` tries the last hour's
-    slots from 10 min back (`kRadarInterval`). So the picture shown is 13-28 min old; older
-    than 45 min it's dropped (rain moves); older than 30 min (one missed) it shows its age
-    in amber. A failed tile isn't retried for 30 s (the overlay
-    asks on every map move). Your position never goes out — only which 1024 km tile (the
-    snow below sends grid-cell centres of the area shown).
+  * **When it downloads** (`RadarController`, one `_Feed` per source): only while on
+    **and** the app is in the foreground (`appForegroundProvider`, shared with the TEMP
+    tile); on switch-on / coming back it checks at once (unless the next frame isn't due
+    yet), then at frame time + interval + delay — DWD + 9 min (picture 4-15 min old, dropped
+    after 30, amber after 20), OPERA + 28 min (13-28 min old, dropped after 45, amber after
+    30) — retrying after a minute (DWD) / 2 min (OPERA) when the next isn't out, every 2 min
+    when unreachable; for OPERA `radarCandidateTimes` tries the last hour's slots from 10 min
+    back. A failed tile isn't retried for 30 s (the overlay asks on every map move). Your
+    position never goes out — only which tiles (the snow below sends grid-cell centres of
+    the area shown). **Controller tests step the fake clock 10 s at a time with the fake
+    timers** (`wait`): moving `now` to the end first and pumping the whole span made timers
+    fire with a later `now` than their own time, and a 1-minute retry ran ~26 times.
   * **Credit (CC BY):** `RadarCredit` on the OSM credit's line, to its left (the line is
     now a `Row`): colour scale, picture time or why there's none ("Radar …", "Radar
-    offline", "No radar data"), then "· © EUMETNET" as its own `Text` — on a narrow phone
+    offline", "No radar data"), then "· © DWD" / "· © EUMETNET" (whose pictures are drawn,
+    `radarCredits`/`radarOwners`; DWD while there's none), each its own `Text` — on a narrow phone
     only the status is ellipsised, never the credit (the 320 dp emulator cut it to
     "© EU…" while it was one string). Since 0.20.0 the credits sit in a `FittedBox`
     capped at the line's width (smaller type rather than cut) and the scale is left out
     when the measured credits (`_creditWidth`) leave no room — `Flex.clipBehavior` doesn't
     stop the debug overflow error, so clipping wasn't enough. A tap opens
     `RadarInfoSheet` (`radar_info_sheet.dart`: legend of the classes, the snow marks, what's
-    sent, both sources with their links). About has `radarCreditTile` (source, licence,
-    "reprojected and recoloured"). NOTICE.md lists it. `test/fixtures/opera/` holds the head of a real
+    sent, the sources with their links). About has `radarCreditTile` (DWD: source, licence,
+    "smoothed and recoloured", DWD's legal notice) and `radarOperaCreditTile` (EUMETNET).
+    NOTICE.md lists both. `test/fixtures/dwd/` holds three real answers of 14/15 Dec 2026
+    (the time JSON, a WCS tile over Munich in rain, 3.7 KB, and one over Graz, -999).
+    `test/fixtures/opera/` holds the head of a real
     DBZH frame (30 KB) and a real RATE frame (49 KB) — header + the 16 km overview — with
     their CC BY note; the controller and source tests use the RATE one.
   * Tests: unit (`laea_projection_test`, `cloud_geotiff_test` — real fixture + synthetic
@@ -1571,8 +1623,16 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     `radar_raster_test` — per-pixel against exact projection, `radar_source_test` — range
     requests via `rangeServingClient`, RATE file names, 15-min slots, mm/h packed,
     `radar_controller_test` — schedule (due 13 min after the next slot), offline, max age,
-    background, tile retry; mutation-checked in 0.29.1), widget (`radar_credit_test`, radar switch + About credit in
-    `settings_screen_test`), GUI `integration_test/radar_test.dart` (layers menu → a
+    background, tile retry; DWD's 5-min schedule and 30-min age, OPERA only beyond DWD or
+    while DWD has none; `dwd_radar_source_test` — the grid, `readGeographicTiff` on the real
+    answers and synthetic ones (`buildTestGeographicTiff`: tiled/strips, endianness,
+    transformation/tie point, refused projections), the requests (fixed point, box, time,
+    scaleSize only below level 0), mm/5 min ×12, -999 and no-data; the layered group in
+    `radar_raster_test`; mutation-checked in 0.29.1 and 0.32.0), widget (`radar_credit_test`, radar switch + About credit in
+    `settings_screen_test`), GUI `integration_test/radar_test.dart` (since 0.32.0 a fake
+    DWD map server too: over Monaco — beyond DWD — only DWD's time is asked and OPERA's
+    picture is drawn and credited; a fix in Munich → DWD's tile, "© DWD" with its time, no
+    more OPERA requests; layers menu → a
     synthetic OPERA frame with rain over Monaco, served through the real source, is drawn;
     off again). `map_test` now opens Manage maps through the layers menu.
   * **Snow: stars and snow's own colours** (0.20.0; `lib/core/weather/precip_type.dart`,

@@ -63,10 +63,13 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    final frame = ref.watch(radarControllerProvider.select((s) => s.frame));
+    final primary = ref.watch(radarControllerProvider.select((s) => s.frame));
+    final fallback = ref.watch(
+      radarControllerProvider.select((s) => s.fallback),
+    );
     final snow = ref.watch(settingsProvider.select((s) => s.radarSnow));
     final precip = snow ? ref.watch(precipControllerProvider) : null;
-    if (frame == null) {
+    if (primary == null && fallback == null) {
       _setPicture(null);
       _settled = null;
       return const SizedBox.shrink();
@@ -83,7 +86,7 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
               if (position == null || size.isEmpty) {
                 return const SizedBox.shrink();
               }
-              _consider(position, size, frame, precip);
+              _consider(position, size, primary, fallback, precip);
               final picture = _picture;
               if (picture == null) return const SizedBox.shrink();
               return TransformWidget(
@@ -107,13 +110,15 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
   void _consider(
     MapPosition position,
     Size size,
-    RadarFrame frame,
+    RadarFrame? primary,
+    RadarFrame? fallback,
     PrecipState? precip,
   ) {
     final view = _viewRect(position, size);
     final current = _rendering ?? _settled;
     if (current != null &&
-        identical(current.frame, frame) &&
+        identical(current.primary, primary) &&
+        identical(current.fallback, fallback) &&
         current.zoom == position.zoomlevel &&
         current.precipVersion == precip?.version &&
         (current.precipVersion == null) == (precip == null) &&
@@ -124,7 +129,7 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
       _replan = true;
       return;
     }
-    final plan = _Plan.of(frame, position, view, precip);
+    final plan = _Plan.of(primary, fallback, position, view, precip);
     _rendering = plan;
     // Not during build: asking for tiles can change the radar's state.
     WidgetsBinding.instance.addPostFrameCallback((_) => _render(plan));
@@ -133,16 +138,33 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
   Future<void> _render(_Plan plan) async {
     try {
       if (!mounted) return;
-      ref.read(radarControllerProvider.notifier).request(plan.area);
-      final (:level, :tiles) = radarTilesFor(plan.frame.image, plan.area);
-      if (tiles.isEmpty) {
-        // Outside the radar's coverage: nothing to draw.
+      final controller = ref.read(radarControllerProvider.notifier);
+      controller.request(plan.area);
+      // DWD's picture first, then OPERA's for beyond it.
+      final layers = <RadarRasterLayer>[];
+      var anyLoaded = false;
+      var primaryOutside = false;
+      for (final frame in [?plan.primary, ?plan.fallback]) {
+        final (:level, :tiles) = frame.tilesFor(plan.area);
+        if (tiles.isEmpty) {
+          if (identical(frame, plan.primary)) primaryOutside = true;
+          continue;
+        }
+        layers.add(RadarRasterLayer.of(frame, level));
+        if (tiles.any((i) => frame.tiles.containsKey(RadarTileKey(level, i)))) {
+          anyLoaded = true;
+        }
+      }
+      // Wholly beyond DWD's grid: OPERA's picture is needed.
+      if (primaryOutside) {
+        controller.coverage(beyondPrimary: true, primaryDrawn: false);
+      }
+      if (layers.isEmpty) {
+        // Outside every radar's coverage: nothing to draw.
         if (mounted) setState(() => _setPicture(null));
         return;
       }
-      if (!tiles.any(
-        (i) => plan.frame.tiles.containsKey(RadarTileKey(level, i)),
-      )) {
+      if (!anyLoaded) {
         // Tiles still loading: keep the old image; the loaded tiles come as
         // a new frame, which plans again.
         return;
@@ -156,9 +178,8 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
       );
       final width = (plan.rect.width / pixelSize).ceil();
       final height = (plan.rect.height / pixelSize).ceil();
-      final job = RadarRasterJob.of(
-        plan.frame,
-        level,
+      final job = RadarRasterJob(
+        layers: layers,
         mapSize: plan.mapSize,
         left: plan.rect.left,
         top: plan.rect.top,
@@ -172,6 +193,14 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
       if (!mounted) {
         image.dispose();
         return;
+      }
+      if (plan.primary != null && !primaryOutside) {
+        // Whether some of it is beyond DWD's coverage, and whether any of
+        // it is DWD's (for the credit and the time shown).
+        controller.coverage(
+          beyondPrimary: raster.beyondFirst,
+          primaryDrawn: raster.layersUsed & 1 != 0,
+        );
       }
       if (plan.precip != null) {
         // Not during a build: fetching changes the snow's state.
@@ -244,7 +273,8 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
 /// One image to draw: the screen plus half a screen around it.
 class _Plan {
   _Plan(
-    this.frame,
+    this.primary,
+    this.fallback,
     this.zoom,
     this.rect,
     this.mapSize,
@@ -255,7 +285,8 @@ class _Plan {
   );
 
   factory _Plan.of(
-    RadarFrame frame,
+    RadarFrame? primary,
+    RadarFrame? fallback,
     MapPosition position,
     Rect view,
     PrecipState? precip,
@@ -281,7 +312,8 @@ class _Plan {
       east: east,
     );
     return _Plan(
-      frame,
+      primary,
+      fallback,
       position.zoomlevel,
       rect,
       mapSize,
@@ -298,7 +330,9 @@ class _Plan {
     );
   }
 
-  final RadarFrame frame;
+  /// DWD's picture and OPERA's (beyond DWD's reach); at least one.
+  final RadarFrame? primary;
+  final RadarFrame? fallback;
   final int zoom;
 
   /// In map pixels at [zoom].

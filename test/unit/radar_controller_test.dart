@@ -2,7 +2,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cycle/core/radar/cloud_geotiff.dart';
+import 'package:cycle/core/radar/dwd_radar_source.dart';
 import 'package:cycle/core/radar/radar_frame.dart';
+import 'package:cycle/core/radar/radar_grid.dart';
 import 'package:cycle/core/radar/radar_source.dart';
 import 'package:cycle/core/services/settings/app_settings.dart';
 import 'package:cycle/features/dashboard/application/app_foreground_providers.dart';
@@ -13,25 +15,44 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fakes.dart';
 
-/// Serves headers for [published] frame times; records every call.
+/// Serves [published] frame times; records every call. As OPERA, it's
+/// asked slot by slot ("header HH:MM", like [OperaRadarSource]); as DWD,
+/// once for the newest ("newest").
 class FakeRadarSource implements RadarSource {
-  FakeRadarSource(this.image);
+  FakeRadarSource(this.image, {this.provider = RadarProvider.opera});
 
-  final CloudGeoTiff image;
+  final RadarGrid image;
+  @override
+  final RadarProvider provider;
   final Set<DateTime> published = {};
   final List<String> calls = [];
   bool offline = false;
 
   @override
-  Future<CloudGeoTiff?> header(DateTime time) async {
-    calls.add('header ${_hm(time)}');
-    if (offline) throw const RadarUnreachable('offline');
-    return published.contains(time) ? image : null;
+  Future<({DateTime time, RadarGrid grid})?> newest(
+    DateTime now, {
+    DateTime? after,
+  }) async {
+    if (provider == RadarProvider.dwd) {
+      calls.add('newest');
+      if (offline) throw const RadarUnreachable('offline');
+      final out = published.where((t) => !t.isAfter(now)).toList()..sort();
+      if (out.isEmpty || (after != null && !out.last.isAfter(after))) {
+        return null;
+      }
+      return (time: out.last, grid: image);
+    }
+    for (final time in radarCandidateTimes(now)) {
+      if (after != null && !time.isAfter(after)) break;
+      calls.add('header ${_hm(time)}');
+      if (offline) throw const RadarUnreachable('offline');
+      if (published.contains(time)) return (time: time, grid: image);
+    }
+    return null;
   }
 
   @override
-  Future<Uint8List> tile(
-      DateTime time, CloudGeoTiff image, RadarTileKey key) async {
+  Future<Uint8List> tile(DateTime time, RadarGrid image, RadarTileKey key) async {
     calls.add('tile ${_hm(time)} ${key.level}/${key.index}');
     if (offline) throw const RadarUnreachable('offline');
     return Uint8List(image.levels[key.level].tileWidth *
@@ -58,19 +79,29 @@ void main() {
 
   late ProviderContainer container;
   late FakeRadarSource source;
+  late FakeRadarSource fallback;
   late DateTime now;
 
   /// Starts at 20:43 UTC with [published] frames on the server (frames come
   /// every 15 minutes, 12 minutes after their time); the controller checks
-  /// once by itself right away.
+  /// once by itself right away. [source] is the first radar (OPERA here,
+  /// unless [dwd]); [fallback] the one beyond it, with [beyond] published.
   Future<void> start(WidgetTester tester,
-      {bool enabled = true, List<DateTime> published = const []}) async {
-    source = FakeRadarSource(opera)..published.addAll(published);
+      {bool enabled = true,
+      List<DateTime> published = const [],
+      bool dwd = false,
+      List<DateTime> beyond = const []}) async {
+    source = dwd
+        ? FakeRadarSource(DwdRadarSource.grid, provider: RadarProvider.dwd)
+        : FakeRadarSource(opera);
+    source.published.addAll(published);
+    fallback = FakeRadarSource(opera)..published.addAll(beyond);
     now = DateTime.utc(2026, 12, 9, 20, 43);
     container = ProviderContainer(overrides: [
       settingsStoreProvider
           .overrideWithValue(FakeSettingsStore(AppSettings(radarOverlay: enabled))),
       radarSourceProvider.overrideWithValue(source),
+      radarFallbackSourceProvider.overrideWithValue(fallback),
       radarClockProvider.overrideWithValue(() => now),
       appForegroundProvider.overrideWith(_Foreground.new),
     ]);
@@ -83,9 +114,17 @@ void main() {
   RadarState state() => container.read(radarControllerProvider);
   RadarController controller() => container.read(radarControllerProvider.notifier);
 
+  /// Moves the clock and the fake timers together, 10 s at a time, so a
+  /// timer reads the time it fires at.
   Future<void> wait(WidgetTester tester, Duration d) async {
-    now = now.add(d);
-    await tester.pump(d);
+    var left = d;
+    while (left > Duration.zero) {
+      final step =
+          left < const Duration(seconds: 10) ? left : const Duration(seconds: 10);
+      now = now.add(step);
+      await tester.pump(step);
+      left -= step;
+    }
     await settle(tester);
   }
 
@@ -226,6 +265,120 @@ void main() {
     // 21:03: looks back to the shown 20:15 and finds 20:30.
     expect(source.calls, ['header 20:45', 'header 20:30']);
     expect(state().frame!.time, at(20, 30));
+  });
+
+  group('DWD first, OPERA beyond it', () {
+    testWidgets('DWD: one call for the newest, the next 9 minutes after it',
+        (tester) async {
+      // 20:43: DWD's newest is 20:35 (out 3-8 minutes after its time).
+      await start(tester, dwd: true, published: [at(20, 30), at(20, 35)]);
+      expect(source.calls, ['newest']);
+      expect(state().frame!.time, at(20, 35));
+      expect(state().frame!.provider, RadarProvider.dwd);
+      expect(fallback.calls, isEmpty, reason: 'OPERA only when needed');
+
+      // 20:40's is due at 20:35 + 5 + 4 = 20:44.
+      source.calls.clear();
+      source.published.add(at(20, 40));
+      await wait(tester, const Duration(seconds: 30)); // 20:43:30
+      expect(source.calls, isEmpty);
+      await wait(tester, const Duration(seconds: 60)); // 20:44:30
+      expect(source.calls, ['newest']);
+      expect(state().frame!.time, at(20, 40));
+
+      // Not out yet at 20:49: asked again a minute later.
+      source.calls.clear();
+      await wait(tester, const Duration(minutes: 5)); // 20:49:30
+      expect(source.calls, ['newest']);
+      source.published.add(at(20, 45));
+      await wait(tester, const Duration(minutes: 1)); // 20:50:30
+      expect(source.calls, ['newest', 'newest']);
+      expect(state().frame!.time, at(20, 45));
+    });
+
+    testWidgets('DWD keeps a picture 30 minutes, OPERA 45', (tester) async {
+      await start(tester, dwd: true, published: [at(20, 40)]);
+      source.offline = true;
+      await wait(tester, const Duration(minutes: 26)); // 21:09
+      expect(state().frame, isNotNull);
+      await wait(tester, const Duration(minutes: 2)); // 21:11
+      expect(state().frame, isNull);
+      expect(state().status, RadarStatus.offline);
+    });
+
+    testWidgets('beyond DWD\'s coverage: OPERA too, and only then',
+        (tester) async {
+      await start(tester,
+          dwd: true, published: [at(20, 40)], beyond: [at(20, 15)]);
+      controller().request(munich);
+      await settle(tester);
+      expect(fallback.calls, isEmpty);
+      expect(state().fallback, isNull);
+
+      // The picture reaches beyond DWD's coverage: OPERA's newest, with the
+      // tiles of the area shown.
+      controller().coverage(beyondPrimary: true);
+      await settle(tester);
+      expect(fallback.calls, ['header 20:30', 'header 20:15', 'tile 20:15 0/10']);
+      expect(state().fallback!.time, at(20, 15));
+      expect(state().frames.map((f) => f.provider),
+          [RadarProvider.dwd, RadarProvider.opera]);
+      expect(state().shown!.provider, RadarProvider.dwd);
+      // Only places beyond DWD's: OPERA's picture is the one shown.
+      controller().coverage(beyondPrimary: true, primaryDrawn: false);
+      await settle(tester);
+      expect(state().shown!.provider, RadarProvider.opera);
+      expect(state().frame, isNotNull, reason: 'kept for the next area');
+      controller().coverage(beyondPrimary: true);
+      await settle(tester);
+
+      // Its next frame when it's out (20:30 + 28 = 20:58)…
+      fallback.calls.clear();
+      fallback.published.add(at(20, 30));
+      await wait(tester, const Duration(minutes: 16)); // 20:59
+      expect(fallback.calls, contains('header 20:30'));
+      expect(state().fallback!.time, at(20, 30));
+
+      // …until the map is back within DWD's: no more OPERA (while DWD has
+      // pictures — without any for 30 minutes, OPERA's would be shown).
+      for (var m = 45; m <= 100; m += 5) {
+        source.published.add(at(20, 0).add(Duration(minutes: m)));
+      }
+      controller().coverage(beyondPrimary: false);
+      await settle(tester);
+      expect(state().fallback, isNull);
+      fallback.calls.clear();
+      await wait(tester, const Duration(minutes: 40));
+      expect(fallback.calls, isEmpty);
+      expect(state().frame!.time, at(21, 35));
+    });
+
+    testWidgets('DWD offline with no picture: OPERA instead, until DWD is back',
+        (tester) async {
+      source = FakeRadarSource(DwdRadarSource.grid, provider: RadarProvider.dwd);
+      await start(tester, dwd: true, beyond: [at(20, 30)]);
+      // Nothing from DWD at 20:43 (none published): OPERA's is shown.
+      expect(state().frame, isNull);
+      expect(fallback.calls, ['header 20:30']);
+      expect(state().fallback!.time, at(20, 30));
+      expect(state().status, RadarStatus.ready);
+      expect(state().shown!.provider, RadarProvider.opera);
+
+      // DWD's back: OPERA's dropped.
+      source.published.add(at(20, 45));
+      await wait(tester, const Duration(minutes: 2)); // 20:45
+      expect(state().frame!.time, at(20, 45));
+      expect(state().fallback, isNull);
+    });
+
+    testWidgets('both offline: offline, nothing shown', (tester) async {
+      await start(tester, dwd: true);
+      source.offline = true;
+      fallback.offline = true;
+      await wait(tester, const Duration(minutes: 2));
+      expect(state().status, RadarStatus.offline);
+      expect(state().frames, isEmpty);
+    });
   });
 }
 

@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:cycle/app.dart';
+import 'package:cycle/core/models/geo_sample.dart';
+import 'package:cycle/core/radar/dwd_radar_source.dart';
 import 'package:cycle/core/radar/laea_projection.dart';
 import 'package:cycle/core/radar/radar_source.dart';
 import 'package:cycle/features/dashboard/application/ride_providers.dart';
@@ -23,8 +25,10 @@ import '../test/support/fakes.dart';
 import '../test/support/test_cog.dart';
 
 /// The rain radar over the home map, switched on from the layers menu, with
-/// a radar "server" serving an OPERA-style file with rain over Monaco (the
-/// bundled demo map) — the real download/decode/draw path, minus the network.
+/// radar "servers": DWD's map server (the newest time and GeoTIFF tiles,
+/// rain over Munich) and an OPERA-style file with rain over Monaco (the
+/// bundled demo map, beyond DWD's radars) — the real download/decode/draw
+/// path, minus the network.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -45,6 +49,59 @@ void main() {
         originY: my + 24000,
         sample: (col, row) => (col - 32).abs() <= 12 ? 5 : double.nan,
       );
+      // DWD's map server: the newest analysis 5 minutes back, and 4.8 mm/h
+      // (0.4 mm in 5 minutes) within ~10 km of Munich, nothing elsewhere.
+      final dwdAsks = <Uri>[];
+      final utc = DateTime.now().toUtc();
+      final reference = DateTime.utc(
+        utc.year,
+        utc.month,
+        utc.day,
+        utc.hour,
+        utc.minute - utc.minute % 5,
+      ).subtract(const Duration(minutes: 5));
+      final dwd = MockClient((r) async {
+        dwdAsks.add(r.url);
+        if (r.url.path.endsWith('/wms')) {
+          return http.Response(
+            jsonEncode({
+              'features': [
+                {
+                  'properties': {
+                    'RV_ANALYSIS': 0,
+                    'TIME': reference
+                        .add(const Duration(minutes: 5))
+                        .toIso8601String(),
+                    'REFERENCE_TIME': reference.toIso8601String(),
+                  },
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        final q = Uri.decodeComponent(r.url.query);
+        final lat = RegExp(r'Lat\(([-\d.]+),([-\d.]+)\)').firstMatch(q)!;
+        final lon = RegExp(r'Long\(([-\d.]+),([-\d.]+)\)').firstMatch(q)!;
+        final south = double.parse(lat[1]!), north = double.parse(lat[2]!);
+        final west = double.parse(lon[1]!), east = double.parse(lon[2]!);
+        return http.Response.bytes(
+          buildTestGeographicTiff(
+            width: ((east - west) / 0.013).ceil(),
+            height: ((north - south) / 0.009).ceil(),
+            west: west,
+            north: north,
+            sample: (c, row) {
+              final la = north - (row + 0.5) * 0.009;
+              final lo = west + (c + 0.5) * 0.013;
+              return (la - 48.14).abs() < 0.09 && (lo - 11.58).abs() < 0.13
+                  ? 0.4
+                  : -0.001;
+            },
+          ),
+          200,
+        );
+      });
       final requests = <String>[];
       final files = {
         for (final t in radarCandidateTimes(DateTime.now(), count: 8))
@@ -82,7 +139,8 @@ void main() {
           overrides: [
             locationServiceProvider.overrideWithValue(location),
             settingsStoreProvider.overrideWithValue(settings),
-            radarSourceProvider.overrideWithValue(
+            radarSourceProvider.overrideWithValue(DwdRadarSource(client: dwd)),
+            radarFallbackSourceProvider.overrideWithValue(
               OperaRadarSource(
                 client: rangeServingClient(files, log: requests),
               ),
@@ -101,6 +159,7 @@ void main() {
       // Off by default: no radar, no downloads.
       expect(find.byKey(const Key('radarCredit')), findsNothing);
       expect(requests, isEmpty);
+      expect(dwdAsks, isEmpty);
       // The map screen's location dot (drawn on the map, not a widget).
       final dot =
           (tester.state(find.byType(MapScreen)) as dynamic).locationDot
@@ -116,13 +175,16 @@ void main() {
       // A dark ring keeps the dot readable over the rain's colours.
       expect(dot.haloColor, 0xFF000000);
 
-      // The newest frame's header, then only the tile around Monaco, then the
-      // picture (drawn off the UI thread).
+      // DWD's newest time (asked at a fixed point); Monaco is beyond DWD's
+      // radars, so OPERA's newest frame's header, then only the tile around
+      // Monaco, then the picture (drawn off the UI thread).
       final picture = find.byKey(const Key('radarPicture'));
       for (var i = 0; i < 50 && picture.evaluate().isEmpty; i++) {
         await tester.pump(const Duration(milliseconds: 200));
       }
       expect(picture, findsOneWidget);
+      expect(dwdAsks, hasLength(1));
+      expect(dwdAsks.single.queryParameters['bbox'], '10.49,50.99,10.51,51.01');
       expect(requests.first, endsWith('bytes=0-16383'));
       expect(requests.where((r) => !r.endsWith('bytes=0-16383')), isNotEmpty);
       final credit = tester
@@ -130,6 +192,7 @@ void main() {
           .data!;
       expect(credit, startsWith('Radar '));
       expect(find.text(' · © EUMETNET'), findsOneWidget);
+      expect(find.text(' · © DWD'), findsNothing, reason: 'none of it drawn');
       expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
@@ -163,6 +226,45 @@ void main() {
       await tester.tapAt(const Offset(10, 100)); // closes the sheet
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('radarLegend')), findsNothing);
+
+      // In Munich (the map follows the first fix): DWD's picture, from one
+      // tile of DWD's map server with the rider's area in it, credited to
+      // DWD with its time; OPERA's isn't needed there.
+      final operaAsks = requests.length;
+      location.emit(
+        GeoSample(
+          latitude: 48.14,
+          longitude: 11.58,
+          time: DateTime.now().toUtc(),
+          speedMps: 0,
+          altitudeMeters: 520,
+          accuracyMeters: 4,
+        ),
+      );
+      final dwdCredit = find.text(' · © DWD');
+      for (var i = 0; i < 50 && dwdCredit.evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(dwdCredit, findsOneWidget);
+      expect(find.text(' · © EUMETNET'), findsNothing);
+      expect(picture, findsOneWidget);
+      final tiles = dwdAsks.where((u) => u.path.endsWith('/wcs')).toList();
+      expect(tiles, isNotEmpty);
+      for (final t in tiles) {
+        final q = Uri.decodeComponent(t.query);
+        expect(q, contains('dwd__Niederschlagsradar'));
+        expect(q, contains('time("${reference.toIso8601String()}")'));
+      }
+      final local = reference.toLocal();
+      expect(
+        tester.widget<Text>(find.byKey(const Key('radarCreditText'))).data,
+        startsWith(
+          'Radar ${local.hour.toString().padLeft(2, '0')}:'
+          '${local.minute.toString().padLeft(2, '0')}',
+        ),
+      );
+      expect(requests.length, operaAsks, reason: 'nothing more from OPERA');
+      expect(tester.takeException(), isNull);
 
       // The menu shows it on; switching it off removes picture and credit.
       await tester.tap(find.byKey(const Key('mapLayersMenu')));

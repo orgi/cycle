@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'radar_grid.dart';
+
 /// Lambert azimuthal equal-area projection on an ellipsoid — the projection of
 /// the OPERA European radar composite (centre 55° N 10° E on WGS 84).
 ///
@@ -7,7 +9,7 @@ import 'dart:math' as math;
 /// Professional Paper 1395, 1987), pp. 187–190, the oblique aspect. Projected
 /// coordinates include the false easting/northing, the way a GeoTIFF's model
 /// space does.
-class LaeaProjection {
+class LaeaProjection implements RadarProjection {
   LaeaProjection({
     required this.centerLatitude,
     required this.centerLongitude,
@@ -60,6 +62,7 @@ class LaeaProjection {
   }
 
   /// Projected (x, y) in metres of [latitude]/[longitude] (degrees).
+  @override
   (double, double) forward(double latitude, double longitude) {
     final beta = math.asin((_q(_rad(latitude)) / _qp).clamp(-1.0, 1.0));
     final sinB = math.sin(beta), cosB = math.cos(beta);

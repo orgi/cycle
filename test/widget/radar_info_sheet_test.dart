@@ -43,6 +43,7 @@ void main() {
         child: MaterialApp(
           home: Scaffold(
             body: RadarInfoSheet(
+              openDwdSource: () async => opened.add('dwd'),
               openRadarSource: () async => opened.add('radar'),
               openWeatherSource: () async => opened.add('open-meteo'),
             ),
@@ -63,9 +64,16 @@ void main() {
     expect(find.text('Snow'), findsOneWidget);
     expect(find.text('Sleet'), findsOneWidget);
     expect(find.textContaining("cells' centres are sent"), findsOneWidget);
+    expect(find.textContaining("as DWD's radars measured it"), findsOneWidget);
+    expect(find.textContaining('every 5 minutes'), findsOneWidget);
+    expect(find.textContaining('EUMETNET OPERA'), findsWidgets);
+    await tester.ensureVisible(find.byKey(const Key('radarDwdLink')));
+    await tester.tap(find.byKey(const Key('radarDwdLink')));
+    await tester.ensureVisible(find.byKey(const Key('radarLicenceLink')));
     await tester.tap(find.byKey(const Key('radarLicenceLink')));
+    await tester.ensureVisible(find.byKey(const Key('radarOpenMeteoLink')));
     await tester.tap(find.byKey(const Key('radarOpenMeteoLink')));
-    expect(opened, ['radar', 'open-meteo']);
+    expect(opened, ['dwd', 'radar', 'open-meteo']);
     expect(find.byKey(const Key('radarOpenMeteoLicenceLink')), findsOneWidget);
   });
 

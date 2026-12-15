@@ -1,7 +1,9 @@
 import 'dart:io' show zlib;
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'laea_projection.dart';
+import 'radar_grid.dart';
 
 /// The header bytes given to [parseCloudGeoTiff] end before everything the
 /// header needs: read the file's first [needed] bytes and try again.
@@ -13,7 +15,7 @@ class CogNeedsMoreBytes implements Exception {
 }
 
 /// One resolution of a tiled GeoTIFF: the full image, or an overview.
-class CogLevel {
+class CogLevel implements RadarGridLevel {
   const CogLevel({
     required this.width,
     required this.height,
@@ -23,16 +25,22 @@ class CogLevel {
     required this.tileByteCounts,
   });
 
+  @override
   final int width;
+  @override
   final int height;
+  @override
   final int tileWidth;
+  @override
   final int tileHeight;
 
   /// File offset and length of each tile, row by row.
   final List<int> tileOffsets;
   final List<int> tileByteCounts;
 
+  @override
   int get tilesAcross => (width + tileWidth - 1) ~/ tileWidth;
+  @override
   int get tilesDown => (height + tileHeight - 1) ~/ tileHeight;
 }
 
@@ -45,7 +53,7 @@ class CogLevel {
 /// Lambert azimuthal equal-area projection — what the OPERA radar composite
 /// is. Anything else is a [FormatException], so a changed file format shows as
 /// "no radar" instead of a wrong picture.
-class CloudGeoTiff {
+class CloudGeoTiff implements RadarGrid {
   const CloudGeoTiff({
     required this.levels,
     required this.samplesPerPixel,
@@ -60,6 +68,7 @@ class CloudGeoTiff {
   });
 
   /// [0] is the full resolution, then the overviews, coarsest last.
+  @override
   final List<CogLevel> levels;
   final int samplesPerPixel;
   final bool littleEndian;
@@ -69,11 +78,14 @@ class CloudGeoTiff {
 
   /// Projected coordinates of the top-left corner of the full-resolution
   /// image, and its pixel size in metres.
+  @override
   final double originX;
+  @override
   final double originY;
   final double pixelSizeX;
   final double pixelSizeY;
 
+  @override
   final LaeaProjection projection;
 
   /// The "no data" sample value (outside the radar coverage), if declared.
@@ -81,10 +93,16 @@ class CloudGeoTiff {
 
   /// Pixel size of [level] in metres. An overview's pixels cover the same
   /// extent with fewer pixels (GDAL: extent / width, not a power of two).
+  @override
   double pixelSizeXOf(int level) =>
       pixelSizeX * levels[0].width / levels[level].width;
+  @override
   double pixelSizeYOf(int level) =>
       pixelSizeY * levels[0].height / levels[level].height;
+
+  /// The projection is in metres (and equal-area: near enough everywhere).
+  @override
+  double pixelMetersOf(int level, double latitude) => pixelSizeXOf(level);
 }
 
 // TIFF tags used.
@@ -288,6 +306,217 @@ Float32List decodeCogTile(CloudGeoTiff tiff, CogLevel level, Uint8List data) {
     out[i] = view.getFloat32(i * stride, endian);
   }
   return out;
+}
+
+/// A whole GeoTIFF image on a latitude/longitude grid, as a map server
+/// answers a request for an area: its first sample per pixel, row by row.
+class GeoTiffRaster {
+  const GeoTiffRaster({
+    required this.width,
+    required this.height,
+    required this.west,
+    required this.north,
+    required this.lonStep,
+    required this.latStep,
+    required this.values,
+    this.noData,
+  });
+
+  final int width;
+  final int height;
+
+  /// The top-left corner (degrees) and the pixel size (degrees; rows go
+  /// south).
+  final double west;
+  final double north;
+  final double lonStep;
+  final double latStep;
+
+  final Float32List values;
+
+  /// The declared "no data" value, if any.
+  final double? noData;
+
+  /// The value of the pixel at [latitude], [longitude], or null outside.
+  double? at(double latitude, double longitude) {
+    final col = ((longitude - west) / lonStep).floor();
+    final row = ((north - latitude) / latStep).floor();
+    if (col < 0 || row < 0 || col >= width || row >= height) return null;
+    return values[row * width + col];
+  }
+}
+
+// More TIFF/GeoTIFF tags and keys for [readGeographicTiff].
+const _stripOffsets = 273,
+    _rowsPerStrip = 278,
+    _stripByteCounts = 279,
+    _modelTransformation = 34264,
+    _keyModelType = 1024,
+    _keyGeographicType = 2048,
+    _modelTypeGeographic = 2,
+    _wgs84 = 4326;
+
+/// Reads a whole, small GeoTIFF in WGS 84 latitude/longitude — tiled or in
+/// strips, no or Deflate compression, 32-bit float samples, located by a
+/// tie point and pixel scale or a model transformation without rotation.
+/// Anything else is a [FormatException] (so a changed answer shows as "no
+/// radar", never a wrong picture).
+GeoTiffRaster readGeographicTiff(Uint8List bytes) {
+  try {
+    return _readGeographicTiff(bytes);
+  } on CogNeedsMoreBytes {
+    throw const FormatException('GeoTIFF is truncated');
+  } on RangeError {
+    throw const FormatException('GeoTIFF is damaged');
+  }
+}
+
+GeoTiffRaster _readGeographicTiff(Uint8List bytes) {
+  final r = _Reader(bytes);
+  if (bytes.length < 8) throw const FormatException('Not a TIFF file');
+  final order = String.fromCharCodes(bytes.sublist(0, 2));
+  if (order != 'II' && order != 'MM') {
+    throw const FormatException('Not a TIFF file');
+  }
+  r.little = order == 'II';
+  if (r.u16(2) != 42) throw const FormatException('Not a classic TIFF file');
+  final offset = r.u32(4);
+  final count = r.u16(offset);
+  final ifd = <int, _Entry>{};
+  for (var i = 0; i < count; i++) {
+    final at = offset + 2 + i * 12;
+    ifd[r.u16(at)] = _Entry(r.u16(at + 2), r.u32(at + 4), at + 8);
+  }
+  int one(int tag, {int? orElse}) {
+    final e = ifd[tag];
+    if (e == null) {
+      if (orElse != null) return orElse;
+      throw FormatException('Missing TIFF tag $tag');
+    }
+    return r.ints(e).first;
+  }
+
+  final width = one(_imageWidth), height = one(_imageLength);
+  final compression = one(_compression, orElse: 1);
+  if (compression != 1 && compression != 8 && compression != 32946) {
+    throw FormatException('Unsupported compression $compression');
+  }
+  if (one(_predictor, orElse: 1) != 1) {
+    throw const FormatException('Predictors are not supported');
+  }
+  if (one(_planarConfig, orElse: 1) != 1) {
+    throw const FormatException('Planar images are not supported');
+  }
+  final samples = one(_samplesPerPixel, orElse: 1);
+  final bits = ifd[_bitsPerSample] == null
+      ? const [1]
+      : r.ints(ifd[_bitsPerSample]!);
+  final formats = ifd[_sampleFormat] == null
+      ? const [1]
+      : r.ints(ifd[_sampleFormat]!);
+  if (bits.any((b) => b != 32) || formats.any((f) => f != 3)) {
+    throw const FormatException('Only 32-bit float samples are supported');
+  }
+
+  // Where it is: WGS 84 latitude/longitude, no rotation.
+  final dir = ifd[_geoKeyDirectory];
+  if (dir == null) throw const FormatException('Missing GeoKeys');
+  final keys = r.ints(dir);
+  final geo = <int, int>{};
+  for (var i = 0; i < keys[3] && 4 + i * 4 + 3 < keys.length; i++) {
+    final at = 4 + i * 4;
+    if (keys[at + 1] == 0) geo[keys[at]] = keys[at + 3];
+  }
+  if (geo[_keyModelType] != _modelTypeGeographic ||
+      geo[_keyGeographicType] != _wgs84) {
+    throw const FormatException('Only WGS 84 latitude/longitude is supported');
+  }
+  final double west, north, lonStep, latStep;
+  if (ifd[_modelTransformation] != null) {
+    final m = r.doubles(ifd[_modelTransformation]!);
+    if (m.length < 8 || m[1] != 0 || m[4] != 0) {
+      throw const FormatException('Rotated grids are not supported');
+    }
+    (west, lonStep, north, latStep) = (m[3], m[0], m[7], -m[5]);
+  } else if (ifd[_modelPixelScale] != null && ifd[_modelTiepoint] != null) {
+    final scale = r.doubles(ifd[_modelPixelScale]!);
+    final tie = r.doubles(ifd[_modelTiepoint]!);
+    (west, lonStep) = (tie[3] - tie[0] * scale[0], scale[0]);
+    (north, latStep) = (tie[4] + tie[1] * scale[1], scale[1]);
+  } else {
+    throw const FormatException('Missing georeference');
+  }
+  if (!(lonStep > 0) || !(latStep > 0)) {
+    throw const FormatException('Unexpected pixel size');
+  }
+
+  double? noData;
+  final nd = ifd[_gdalNoData];
+  if (nd != null) noData = double.tryParse(r.ascii(nd).trim());
+
+  // The pixels: tiles or strips, each decoded and copied in place.
+  final values = Float32List(width * height);
+  final endian = r.little ? Endian.little : Endian.big;
+  final stride = 4 * samples;
+  void copy(Uint8List stored, int x0, int y0, int w, int h) {
+    final raw = compression == 1 ? stored : Uint8List.fromList(zlib.decode(stored));
+    if (raw.length < w * h * stride) {
+      throw const FormatException('Image data is shorter than expected');
+    }
+    final view = ByteData.sublistView(raw);
+    for (var y = 0; y < h && y0 + y < height; y++) {
+      for (var x = 0; x < w && x0 + x < width; x++) {
+        values[(y0 + y) * width + x0 + x] =
+            view.getFloat32((y * w + x) * stride, endian);
+      }
+    }
+  }
+
+  Uint8List chunk(int start, int length) {
+    if (start + length > bytes.length) {
+      throw const FormatException('Image data is truncated');
+    }
+    return Uint8List.sublistView(bytes, start, start + length);
+  }
+
+  if (ifd[_tileOffsets] != null) {
+    final tw = one(_tileWidth), th = one(_tileLength);
+    final offsets = r.ints(ifd[_tileOffsets]!);
+    final counts = r.ints(ifd[_tileByteCounts]!);
+    final across = (width + tw - 1) ~/ tw;
+    if (offsets.length != across * ((height + th - 1) ~/ th) ||
+        counts.length != offsets.length) {
+      throw const FormatException('Tile table does not match the image');
+    }
+    for (var i = 0; i < offsets.length; i++) {
+      copy(chunk(offsets[i], counts[i]), (i % across) * tw, (i ~/ across) * th,
+          tw, th);
+    }
+  } else if (ifd[_stripOffsets] != null) {
+    final rows = one(_rowsPerStrip, orElse: height);
+    final offsets = r.ints(ifd[_stripOffsets]!);
+    final counts = r.ints(ifd[_stripByteCounts]!);
+    if (counts.length != offsets.length) {
+      throw const FormatException('Strip table does not match the image');
+    }
+    for (var i = 0; i < offsets.length; i++) {
+      final h = math.min(rows, height - i * rows);
+      if (h <= 0) break;
+      copy(chunk(offsets[i], counts[i]), 0, i * rows, width, h);
+    }
+  } else {
+    throw const FormatException('No image data');
+  }
+  return GeoTiffRaster(
+    width: width,
+    height: height,
+    west: west,
+    north: north,
+    lonStep: lonStep,
+    latStep: latStep,
+    values: values,
+    noData: noData,
+  );
 }
 
 class _Entry {

@@ -7,22 +7,31 @@ import '../../../core/radar/radar_palette.dart';
 import '../../../core/services/external_url.dart';
 import '../../settings/application/settings_providers.dart';
 import '../application/precip_providers.dart';
+import '../../../core/radar/radar_frame.dart';
 import '../application/radar_providers.dart';
 import 'radar_info_sheet.dart';
 
-/// The licence of the OPERA radar composite (CC BY 4.0), which the credit
-/// links to.
+/// The licence of both radar composites, DWD's and OPERA's (CC BY 4.0),
+/// which the credit links to.
 final Uri radarLicenceUri = Uri.parse(
   'https://creativecommons.org/licenses/by/4.0/',
 );
 
 Future<void> openRadarLicence() => openExternalUrl(radarLicenceUri);
 
+/// DWD's terms for its data: CC BY 4.0 with a source note.
+final Uri dwdTermsUri = Uri.parse(
+  'https://www.dwd.de/EN/service/legal_notice/legal_notice_node.html',
+);
+
+Future<void> openDwdTerms() => openExternalUrl(dwdTermsUri);
+
 /// While the rain radar is on: a small colour scale, the time of the radar
-/// picture (amber once it's older than [RadarController.staleAfter]) or why
-/// there's none, and the credit the radar's CC BY licence requires — next to
-/// the OpenStreetMap credit, in the same style — plus Open-Meteo's while the
-/// snow's data is in use. Tapping it opens [RadarInfoSheet] (legend, sources
+/// picture (amber once it's older than its [RadarProvider.staleAfter]) or
+/// why there's none, and the credit the radars' CC BY licences require —
+/// DWD's, and EUMETNET's while OPERA's picture is drawn beyond DWD's reach —
+/// next to the OpenStreetMap credit, in the same style, plus Open-Meteo's
+/// while the snow's data is in use. Tapping it opens [RadarInfoSheet] (legend, sources
 /// with their links, what's sent).
 class RadarCredit extends ConsumerStatefulWidget {
   const RadarCredit({super.key, this.onOpen = showRadarInfo});
@@ -59,7 +68,8 @@ class _RadarCreditState extends ConsumerState<RadarCredit> {
     final snowData =
         ref.watch(settingsProvider.select((s) => s.radarSnow)) &&
         ref.watch(precipControllerProvider.select((p) => p.cells.isNotEmpty));
-    final frame = radar.frame;
+    final frame = radar.shown;
+    final credits = radarCredits(radar, snowData: snowData);
     final now = ref.read(radarClockProvider)();
     final String label;
     var color = Colors.white70;
@@ -69,7 +79,7 @@ class _RadarCreditState extends ConsumerState<RadarCredit> {
           '${local.hour.toString().padLeft(2, '0')}:'
           '${local.minute.toString().padLeft(2, '0')}';
       final age = now.difference(frame.time);
-      if (age > RadarController.staleAfter) {
+      if (age > frame.provider.staleAfter) {
         label = 'Radar $hhmm (${age.inMinutes} min)';
         color = Colors.amberAccent;
       } else {
@@ -85,7 +95,10 @@ class _RadarCreditState extends ConsumerState<RadarCredit> {
     return Semantics(
       link: true,
       label:
-          '$label. Rain radar © EUMETNET OPERA, CC BY 4.0.'
+          '$label. Rain radar ${[
+            for (final p in radarOwners(radar))
+              p == RadarProvider.dwd ? '© DWD' : '© EUMETNET OPERA',
+          ].join(' and ')}, CC BY 4.0.'
           '${snowData ? ' Rain or snow by Open-Meteo, CC BY 4.0.' : ''} '
           'Opens the legend and sources.',
       excludeSemantics: true,
@@ -107,7 +120,7 @@ class _RadarCreditState extends ConsumerState<RadarCredit> {
                   // left out: the credits are what the licences ask for.
                   if (frame != null &&
                       constraints.maxWidth >=
-                          _creditWidth(context, snowData) + _scaleRoom)
+                          _creditWidth(context, credits) + _scaleRoom)
                     const Padding(
                       padding: EdgeInsets.only(right: 5),
                       child: RadarScale(),
@@ -134,23 +147,13 @@ class _RadarCreditState extends ConsumerState<RadarCredit> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text(
-                            ' · © EUMETNET',
-                            key: Key('radarCreditOwner'),
-                            maxLines: 1,
-                            softWrap: false,
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: Colors.white70,
-                            ),
-                          ),
-                          if (snowData)
-                            const Text(
-                              ' · Open-Meteo',
-                              key: Key('radarCreditWeather'),
+                          for (final (key, text) in credits)
+                            Text(
+                              text,
+                              key: Key(key),
                               maxLines: 1,
                               softWrap: false,
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontSize: 10,
                                 color: Colors.white70,
                               ),
@@ -172,11 +175,36 @@ class _RadarCreditState extends ConsumerState<RadarCredit> {
 /// The scale and its gap, and a little room for the status beside them.
 const double _scaleRoom = 30 + 5 + 24;
 
+/// The credits on the radar's line, keyed for tests: the radars whose
+/// pictures are drawn (DWD's while there's none — it's the radar's source),
+/// then Open-Meteo's while the snow's data is in use.
+List<(String, String)> radarCredits(
+  RadarState radar, {
+  required bool snowData,
+}) => [
+  for (final p in radarOwners(radar))
+    (
+      p == RadarProvider.dwd ? 'radarCreditOwner' : 'radarCreditOpera',
+      ' · © ${p.owner}',
+    ),
+  if (snowData) ('radarCreditWeather', ' · Open-Meteo'),
+];
+
+/// The radars whose pictures are drawn, DWD's first; DWD alone while
+/// there's none.
+List<RadarProvider> radarOwners(RadarState radar) {
+  final drawn = {for (final f in radar.drawn) f.provider};
+  return [
+    for (final p in RadarProvider.values)
+      if (drawn.contains(p) || (drawn.isEmpty && p == RadarProvider.dwd)) p,
+  ];
+}
+
 /// How wide the credits are drawn.
-double _creditWidth(BuildContext context, bool snowData) {
+double _creditWidth(BuildContext context, List<(String, String)> credits) {
   final painter = TextPainter(
     text: TextSpan(
-      text: ' · © EUMETNET${snowData ? ' · Open-Meteo' : ''}',
+      text: credits.map((c) => c.$2).join(),
       style: DefaultTextStyle.of(context).style.merge(
         const TextStyle(fontSize: 10),
       ),

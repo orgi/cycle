@@ -24,11 +24,13 @@ Future<void> showRadarInfo(BuildContext context) => showModalBottomSheet<void>(
 class RadarInfoSheet extends ConsumerWidget {
   const RadarInfoSheet({
     super.key,
+    this.openDwdSource = openDwdTerms,
     this.openRadarSource = openRadarLicence,
     this.openWeatherSource = openOpenMeteo,
   });
 
   /// Called by the links. Injectable for tests.
+  final Future<void> Function() openDwdSource;
   final Future<void> Function() openRadarSource;
   final Future<void> Function() openWeatherSource;
 
@@ -41,7 +43,7 @@ class RadarInfoSheet extends ConsumerWidget {
     final snow = ref.watch(settingsProvider.select((s) => s.radarSnow));
     final precip = snow ? ref.watch(precipControllerProvider) : null;
     final theme = Theme.of(context);
-    final frame = radar.frame;
+    final frame = radar.shown;
     final headline = frame != null
         ? 'Picture of ${formatClock(frame.time)}'
               '${radar.status == RadarStatus.offline ? ' (no connection now)' : ''}'
@@ -90,10 +92,13 @@ class RadarInfoSheet extends ConsumerWidget {
             ],
             const SizedBox(height: 12),
             Text(
-              'The rain reaching the ground, as the European weather radars '
-              'measured it: new every 15 minutes, about 12 minutes after the '
-              'time shown, while Radl is open. Only the radar tiles of the '
-              'area shown are downloaded; your position isn\'t sent.'
+              'The rain or snow reaching the ground, as DWD\'s radars '
+              'measured it: Germany and ~150 km around, new every 5 minutes, '
+              '5-10 minutes after the time shown. Beyond that, the '
+              'European radars\' picture (EUMETNET OPERA): every 15 minutes, '
+              'about 12 minutes after. Only while Radl is open, and only the '
+              'radar tiles of the area shown are downloaded (DWD\'s ~250 km, '
+              'OPERA\'s ~1000 km across); your position isn\'t sent.'
               '${snow ? ' Rain or snow comes from a weather model for the '
                         '~5 km grid cells where the radar sees precipitation: '
                         'only those cells\' centres are sent, every '
@@ -104,10 +109,21 @@ class RadarInfoSheet extends ConsumerWidget {
             ),
             const SizedBox(height: 4),
             ListTile(
-              key: const Key('radarLicenceLink'),
+              key: const Key('radarDwdLink'),
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.umbrella_outlined),
-              title: const Text('Radar © EUMETNET OPERA'),
+              title: const Text('Radar: Deutscher Wetterdienst (DWD)'),
+              subtitle: const Text(
+                'Licence: CC BY 4.0 — smoothed and recoloured',
+              ),
+              trailing: const Icon(Icons.open_in_new),
+              onTap: () => unawaited(openDwdSource()),
+            ),
+            ListTile(
+              key: const Key('radarLicenceLink'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.public),
+              title: const Text('Beyond DWD\'s radars: © EUMETNET OPERA'),
               subtitle: const Text(
                 'Licence: CC BY 4.0 — reprojected and recoloured',
               ),

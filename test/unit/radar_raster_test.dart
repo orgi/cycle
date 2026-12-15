@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:cycle/core/radar/cloud_geotiff.dart';
 import 'package:cycle/core/radar/radar_frame.dart';
+import 'package:cycle/core/radar/radar_grid.dart';
 import 'package:cycle/core/radar/radar_palette.dart';
 import 'package:cycle/core/radar/radar_raster.dart';
 import 'package:cycle/core/weather/precip_grid.dart';
@@ -314,8 +315,218 @@ void main() {
 
   test('the job only carries the chosen level', () {
     final mixed = frame.withTiles({const RadarTileKey(1, 0): Uint8List(4)});
-    expect(job(mixed).tiles.keys, [munichTile]);
-    expect(job(mixed).pixelSizeX, 1000);
+    expect(job(mixed).layers.single.tiles.keys, [munichTile]);
+    expect(job(mixed).layers.single.pixelSizeX, 1000);
+    expect(rasterizeRadar(job(mixed)).layersUsed, 1);
+    expect(rasterizeRadar(job(mixed)).beyondFirst, isTrue); // the grey west
+  });
+
+  group('DWD first, OPERA beyond', () {
+    // A DWD-like grid (~1 km, latitude/longitude) from [west] eastwards,
+    // one tile of 64 × 64 pixels with [f] in it.
+    RadarFrame dwdOf(int Function(int, int) f, {double west = 11.58}) {
+      final grid = LatLonGrid(
+        west: west,
+        north: 48.4,
+        lonStep: 0.013,
+        latStep: 0.009,
+        width: 64,
+        height: 64,
+        tileSize: 64,
+        levelCount: 2,
+      );
+      final t = Uint8List(64 * 64);
+      for (var r = 0; r < 64; r++) {
+        for (var c = 0; c < 64; c++) {
+          t[r * 64 + c] = f(c, r);
+        }
+      }
+      return RadarFrame(
+        time: frame.time,
+        image: grid,
+        provider: RadarProvider.dwd,
+        tiles: {const RadarTileKey(0, 0): t},
+      );
+    }
+
+    RadarRasterJob both(RadarFrame dwd, RadarFrame opera, {PrecipField? precip}) =>
+        RadarRasterJob(
+          layers: [RadarRasterLayer.of(dwd, 0), RadarRasterLayer.of(opera, 0)],
+          mapSize: mapSize,
+          left: left,
+          top: top,
+          pixelSize: pixelSize,
+          width: side,
+          height: side,
+          precip: precip,
+        );
+
+    final wet40 = colourOf(radarLevelOf(40));
+    const east = side - 5, west = 5, mid = side ~/ 2;
+
+    test("DWD's picture where its grid reaches, OPERA's beyond", () {
+      // DWD: rain from Munich eastwards; OPERA: dry everywhere.
+      final out = rasterizeRadar(
+        both(dwdOf((c, r) => radarLevelOf(40)),
+            frameOf((c, r) => kRadarNoEcho)),
+      );
+      expect(rgba(out.rgba, east, mid), wet40);
+      expect(rgba(out.rgba, west, mid), [0, 0, 0, 0]);
+      expect(out.beyondFirst, isTrue);
+      expect(out.layersUsed, 3);
+      // The other way round: OPERA's rain shows beyond DWD's dry grid.
+      final other = rasterizeRadar(
+        both(dwdOf((c, r) => kRadarNoEcho),
+            frameOf((c, r) => radarLevelOf(40))),
+      );
+      expect(rgba(other.rgba, east, mid), [0, 0, 0, 0]);
+      expect(rgba(other.rgba, west, mid), wet40);
+    });
+
+    test("where DWD's radars don't reach (−999), OPERA's picture", () {
+      // DWD's grid over the whole picture, its western half not covered.
+      final out = rasterizeRadar(
+        both(
+          dwdOf((c, r) => c < 10 ? kRadarNoData : kRadarNoEcho, west: 11.33),
+          frameOf((c, r) => radarLevelOf(40)),
+        ),
+      );
+      expect(rgba(out.rgba, west, mid), wet40);
+      expect(rgba(out.rgba, east, mid), [0, 0, 0, 0]);
+      expect(out.beyondFirst, isTrue);
+    });
+
+    test("all inside DWD's coverage: OPERA isn't needed", () {
+      final out = rasterizeRadar(
+        both(dwdOf((c, r) => radarLevelOf(40), west: 11.33),
+            frameOf((c, r) => kRadarNoEcho)),
+      );
+      expect(rgba(out.rgba, west, mid), wet40);
+      expect(out.beyondFirst, isFalse);
+      expect(out.layersUsed, 1);
+    });
+
+    test('grey only where no radar covers', () {
+      final out = rasterizeRadar(
+        both(dwdOf((c, r) => kRadarNoEcho), frameOf((c, r) => kRadarNoData)),
+      );
+      expect(rgba(out.rgba, west, mid), colourOf(kRadarNoData));
+      expect(rgba(out.rgba, east, mid), [0, 0, 0, 0]);
+    });
+
+    test("DWD's tile still loading: nothing there, not OPERA's picture", () {
+      final loading = RadarFrame(
+        time: frame.time,
+        image: dwdOf((c, r) => 0).image,
+        provider: RadarProvider.dwd,
+      );
+      final out = rasterizeRadar(
+        both(loading, frameOf((c, r) => radarLevelOf(40))),
+      );
+      expect(rgba(out.rgba, east, mid), [0, 0, 0, 0]);
+      expect(rgba(out.rgba, west, mid), wet40); // beyond DWD's grid
+      expect(out.layersUsed, 2);
+    });
+
+    test("DWD's rates are its map's, snow included; OPERA's are read as snow",
+        () {
+      final everywhere = PrecipField(1, {
+        for (var i = 940; i < 990; i++)
+          for (var j = 210; j < 260; j++) PrecipPoint(i, j).key: 1.0,
+      });
+      final out = rasterizeRadar(
+        both(dwdOf((c, r) => radarLevelOf(30)),
+            frameOf((c, r) => radarLevelOf(30)),
+            precip: everywhere),
+      );
+      List<int> classColour(double mmPerHour) {
+        final k = radarClassOfRate(mmPerHour) * 4;
+        return radarClassRgba().sublist(k, k + 4);
+      }
+
+      expect(rgba(out.rgba, east, mid), classColour(2.7));
+      expect(rgba(out.rgba, west, mid), classColour(0.7));
+      // Stars on both.
+      final xs = [for (var i = 0; i < out.marks.length; i += 3) out.marks[i]];
+      expect(xs.any((x) => x < side * pixelSize / 4), isTrue);
+      expect(xs.any((x) => x > side * pixelSize * 3 / 4), isTrue);
+    });
+
+    test("DWD's 1 km grid is smoothed 4 pixels each way, coarser ones 2", () {
+      final dwd = dwdOf((c, r) => 0);
+      expect(RadarRasterLayer.of(dwd, 0).smoothRadius, 4);
+      expect(RadarRasterLayer.of(dwd, 1).smoothRadius, 2);
+      expect(RadarRasterLayer.of(frame, 0).smoothRadius, 2);
+      expect(RadarRasterLayer.of(dwd, 0).snowAsRain, isFalse);
+      expect(RadarRasterLayer.of(frame, 0).snowAsRain, isTrue);
+    });
+
+    test('a smooth field on the 1 km grid is drawn where it is (9 taps)', () {
+      // Rain rising 0.15 mm/h a pixel eastwards and 0.1 southwards: the
+      // binomial kernel 4 each way and the B-spline keep it as it is.
+      final grid = LatLonGrid(
+        west: 11.40,
+        north: 48.30,
+        lonStep: 0.013,
+        latStep: 0.009,
+        width: 64,
+        height: 64,
+        tileSize: 64,
+        levelCount: 1,
+      );
+      double field(double col, double row) => 3 + col * 0.15 + row * 0.1;
+      final t = Uint8List(64 * 64);
+      for (var r = 0; r < 64; r++) {
+        for (var c = 0; c < 64; c++) {
+          t[r * 64 + c] =
+              radarLevelOf(radarDbzOfRate(field(c.toDouble(), r.toDouble())));
+        }
+      }
+      final out = rasterizeRadar(RadarRasterJob(
+        layers: [
+          RadarRasterLayer.of(
+            RadarFrame(
+              time: frame.time,
+              image: grid,
+              provider: RadarProvider.dwd,
+              tiles: {const RadarTileKey(0, 0): t},
+            ),
+            0,
+          ),
+        ],
+        mapSize: mapSize,
+        left: left,
+        top: top,
+        pixelSize: pixelSize,
+        width: side,
+        height: side,
+      ));
+      final classes = radarClassRgba();
+      var checked = 0;
+      for (var y = 0; y < side; y += 3) {
+        for (var x = 0; x < side; x += 3) {
+          final mx = left + (x + 0.5) * pixelSize;
+          final my = top + (y + 0.5) * pixelSize;
+          final lon = mx / mapSize * 360 - 180;
+          final lat = 90 -
+              360 /
+                  math.pi *
+                  math.atan(math.exp(-(0.5 - my / mapSize) * 2 * math.pi));
+          final col = (lon - 11.40) / 0.013, row = (48.30 - lat) / 0.009;
+          // Not within the kernel's reach of the grid's edge.
+          if (col < 7 || row < 7 || col > 57 || row > 57) continue;
+          final rate = field(col - 0.5, row - 0.5);
+          if (kRadarClasses.any((c) => (rate / c.$1 - 1).abs() < 0.04)) {
+            continue;
+          }
+          final k = radarClassOfRate(rate) * 4;
+          expect(rgba(out.rgba, x, y), classes.sublist(k, k + 4),
+              reason: 'pixel $x,$y: $rate mm/h');
+          checked++;
+        }
+      }
+      expect(checked, greaterThan(2000));
+    });
   });
 
   group('snow', () {

@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","features":[{"type":"Feature","id":"fid_dwd:Niederschlagsradar_0000","geometry":null,"properties":{"RV_ANALYSIS":-9.999999310821295E-4,"TIME":"2026-12-15T22:10:00Z","REFERENCE_TIME":"2026-12-15T22:05:00Z"}}],"totalFeatures":"unknown","numberReturned":1,"timeStamp":"2026-12-15T22:09:34.192Z","crs":null}

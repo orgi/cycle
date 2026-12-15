@@ -69,9 +69,10 @@ class SettingsScreen extends ConsumerWidget {
             secondary: const Icon(Icons.umbrella_outlined),
             title: const Text('Rain radar on the map'),
             subtitle: const Text(
-              'Rain reaching the ground, from the European radars (EUMETNET), '
-              'new every 15 min while Radl is open. Downloads only the area '
-              'around you, up to ~1 MB an hour in heavy rain.',
+              'Rain reaching the ground, from DWD\'s radars (and the European '
+              'ones beyond them), new every 5 min while Radl is open. '
+              'Downloads only the area around you, up to ~3 MB an hour in '
+              'widespread rain.',
             ),
             value: settings.radarOverlay,
             onChanged: controller.setRadarOverlay,
@@ -81,7 +82,7 @@ class SettingsScreen extends ConsumerWidget {
             secondary: const Icon(Icons.ac_unit),
             title: const Text('Snow on the rain radar'),
             subtitle: const Text(
-              'Stars where it snows, in snow\'s own colours. Sends the centres '
+              'Stars where it snows. Sends the centres '
               'of the ~5 km grid cells where the radar sees rain or snow to '
               'Open-Meteo, at most every 15 min.',
             ),
@@ -388,7 +389,16 @@ class SettingsScreen extends ConsumerWidget {
           const ListTile(
             key: Key('radarCreditTile'),
             leading: Icon(Icons.umbrella_outlined),
-            title: Text('Rain radar © EUMETNET (OPERA)'),
+            title: Text('Rain radar: Deutscher Wetterdienst (DWD)'),
+            subtitle: Text('DWD\'s radar composite, licensed under CC BY 4.0. '
+                'Smoothed and recoloured by Radl.'),
+            trailing: Icon(Icons.open_in_new),
+            onTap: openDwdTerms,
+          ),
+          const ListTile(
+            key: Key('radarOperaCreditTile'),
+            leading: Icon(Icons.public),
+            title: Text('Rain radar beyond DWD\'s: © EUMETNET (OPERA)'),
             subtitle: Text('OPERA radar composite, licensed under CC BY 4.0. '
                 'Reprojected and recoloured by Radl.'),
             trailing: Icon(Icons.open_in_new),

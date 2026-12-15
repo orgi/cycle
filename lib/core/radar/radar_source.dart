@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import 'cloud_geotiff.dart';
 import 'radar_frame.dart';
+import 'radar_grid.dart';
 import 'radar_palette.dart';
 
 /// The radar couldn't be reached (no connection, timeout, server error) — as
@@ -20,13 +21,19 @@ class RadarUnreachable implements Exception {
 /// Where radar frames come from. Behind an interface so tests and the emulator
 /// GUI test use a fake.
 abstract class RadarSource {
-  /// The header of the frame observed at [time] (UTC), or null if there is
-  /// none (not published yet, or expired). Throws [RadarUnreachable].
-  Future<CloudGeoTiff?> header(DateTime time);
+  RadarProvider get provider;
 
-  /// One tile of that frame, packed (`radarLevelsOf`). Throws
-  /// [RadarUnreachable].
-  Future<Uint8List> tile(DateTime time, CloudGeoTiff image, RadarTileKey key);
+  /// The newest frame out at [now]: its observation time (UTC) and grid —
+  /// null if there's none, or none newer than [after]. Throws
+  /// [RadarUnreachable], or [FormatException] for an answer it can't read.
+  Future<({DateTime time, RadarGrid grid})?> newest(
+    DateTime now, {
+    DateTime? after,
+  });
+
+  /// One tile of the frame of [time], packed (`radarLevelsOf`). Throws
+  /// [RadarUnreachable] or [FormatException].
+  Future<Uint8List> tile(DateTime time, RadarGrid grid, RadarTileKey key);
 }
 
 /// OPERA, EUMETNET's European radar composite: its surface rain rate
@@ -80,6 +87,25 @@ class OperaRadarSource implements RadarSource {
   Uri uriOf(DateTime time) => _base.resolve(pathOf(time));
 
   @override
+  RadarProvider get provider => RadarProvider.opera;
+
+  /// The file names follow from the clock: the last hour's 15-minute slots
+  /// are tried newest first ([radarCandidateTimes]), down to [after].
+  @override
+  Future<({DateTime time, RadarGrid grid})?> newest(
+    DateTime now, {
+    DateTime? after,
+  }) async {
+    for (final time in radarCandidateTimes(now)) {
+      if (after != null && !time.isAfter(after)) break;
+      final image = await header(time);
+      if (image != null) return (time: time, grid: image);
+    }
+    return null;
+  }
+
+  /// The header of the frame observed at [time] (UTC), or null if there is
+  /// none (not published yet, or expired).
   Future<CloudGeoTiff?> header(DateTime time) async {
     var length = _headerBytes;
     while (true) {
@@ -99,7 +125,9 @@ class OperaRadarSource implements RadarSource {
 
   @override
   Future<Uint8List> tile(
-      DateTime time, CloudGeoTiff image, RadarTileKey key) async {
+      DateTime time, RadarGrid grid, RadarTileKey key) async {
+    if (grid is! CloudGeoTiff) throw const FormatException('Not an OPERA grid');
+    final image = grid;
     final level = image.levels[key.level];
     final offset = level.tileOffsets[key.index];
     final count = level.tileByteCounts[key.index];
@@ -147,7 +175,7 @@ class OperaRadarSource implements RadarSource {
 }
 
 /// How often OPERA's surface rain rate comes.
-const Duration kRadarInterval = Duration(minutes: 15);
+final Duration kRadarInterval = RadarProvider.opera.interval;
 
 /// The observation times of the newest frames that may exist at [now],
 /// newest first: OPERA's 15-minute slots ([kRadarInterval]), starting
