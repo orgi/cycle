@@ -13,6 +13,7 @@ import 'features/map/application/map_providers.dart';
 import 'features/routing/application/follow_route_providers.dart';
 import 'features/sensors/application/sensor_power_gate.dart';
 import 'features/settings/application/hardware_button_providers.dart';
+import 'features/motion/application/motion_providers.dart';
 import 'features/sync/application/sync_providers.dart';
 import 'features/weather/application/ride_weather_providers.dart';
 
@@ -42,6 +43,10 @@ void main() {
   // "Keep screen on without a ride": from launch, and a change in Settings
   // applies at once (never paused, unlike the home screen's watch).
   container.listen(keepScreenOnProvider, (_, _) {});
+  // The motion-sensor gradient (a bike with a calibrated mount): whichever
+  // screen is open, so the recorded points and POWER have it. Its sensors
+  // run only then, and only in the foreground.
+  container.listen(motionTrackingProvider, (_, _) {});
 
   runApp(
     UncontrolledProviderScope(

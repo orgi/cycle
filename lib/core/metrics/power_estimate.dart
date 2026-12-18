@@ -106,6 +106,18 @@ PowerParts powerParts({
   );
 }
 
+/// Where an estimate's gradient came from.
+enum GradeSource {
+  /// The phone's motion sensors, in a calibrated mount.
+  motion,
+
+  /// The followed route's heights.
+  route,
+
+  /// The GPS heights.
+  gps,
+}
+
 /// What the estimate was made from (for the sheet that explains it).
 class PowerInputs {
   const PowerInputs({
@@ -114,6 +126,8 @@ class PowerInputs {
     required this.cdaM2,
     required this.crr,
     this.gradePercent,
+    this.gradeSource,
+    this.forwardMps2,
     this.headwindMps,
     this.densityKgM3 = 1.225,
   });
@@ -125,6 +139,14 @@ class PowerInputs {
 
   /// Null = not known (counted as flat).
   final double? gradePercent;
+
+  /// Where [gradePercent] came from (null with none).
+  final GradeSource? gradeSource;
+
+  /// The motion sensors' "speeding up + g × slope" along the bike (m/s²),
+  /// when they give the gradient: then the speeding up is what's left of it
+  /// after the slope — at once, where the GPS speed's change lags.
+  final double? forwardMps2;
 
   /// The wind along the way at the rider's height (+ into the face); null =
   /// not known (counted as still air).
@@ -173,7 +195,11 @@ class LivePowerEstimator {
       _speeds.removeFirst();
     }
     var acceleration = 0.0;
-    if (_speeds.isNotEmpty) {
+    final forward = inputs.forwardMps2;
+    if (forward != null) {
+      final grade = inputs.gradePercent ?? 0;
+      acceleration = forward - kGravity * math.sin(math.atan(grade / 100));
+    } else if (_speeds.isNotEmpty) {
       final back = _speeds.first;
       final dt = time.difference(back.time).inMilliseconds / 1000;
       // A gap (a tunnel, a stop with no fixes) says nothing about now.

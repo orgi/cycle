@@ -29,6 +29,7 @@ import '../../../core/utils/format.dart';
 import '../../../core/utils/gps_accuracy_filter.dart';
 import '../../chains/application/chain_providers.dart';
 import '../../health/application/apple_health_providers.dart';
+import '../../motion/application/motion_providers.dart';
 import '../../sensors/application/sensor_providers.dart';
 import '../../settings/application/bike_profile_providers.dart';
 import '../../settings/application/settings_providers.dart';
@@ -463,13 +464,16 @@ class RecordingController extends Notifier<bool> {
     }
   }
 
-  /// Persists one sample to the current ride (no-op when not recording).
+  /// Persists one sample to the current ride (no-op when not recording),
+  /// with the motion sensors' forward force since the point before
+  /// ([motionForward], from a calibrated mount).
   Future<void> recordPoint(
     GeoSample sample,
     SensorSnapshot? snapshot,
     double speedMps,
-    bool speedFromSensor,
-  ) async {
+    bool speedFromSensor, {
+    double? motionForward,
+  }) async {
     final id = _trackId;
     if (!state || id == null) return;
     await ref.read(appDatabaseProvider).addPoint(
@@ -484,6 +488,7 @@ class RecordingController extends Notifier<bool> {
             cadenceRpm: Value(snapshot?.cadenceRpm),
             power: Value(snapshot?.power),
             speedFromSensor: Value(speedFromSensor),
+            motionForward: Value(motionForward),
           ),
         );
   }
@@ -545,6 +550,8 @@ class RideController extends Notifier<RideMetrics> {
 
   void _onSample(GeoSample sample) {
     _lastFix = sample;
+    // The motion-sensor gradient checks its zero against the GPS heights.
+    ref.read(motionTrackingProvider.notifier).addFix(sample);
     // Only a recording ride (or a battery test's simulated one) accumulates
     // time/distance/avg/max. When idle we still show the live current speed,
     // but the ride totals stay at zero so e.g. the timer does not run before
@@ -600,9 +607,11 @@ class RideController extends Notifier<RideMetrics> {
     // A battery test's simulated ride is never saved as a ride (it writes its
     // points to its own scratch database).
     if (!ref.read(recordingProvider)) return;
-    unawaited(ref
-        .read(recordingProvider.notifier)
-        .recordPoint(sample, _latestSnapshot, fused, fromSensor));
+    // The phone's forward force since the point before (a calibrated mount).
+    final forward = ref.read(motionTrackingProvider.notifier).takePointForward();
+    unawaited(ref.read(recordingProvider.notifier).recordPoint(
+        sample, _latestSnapshot, fused, fromSensor,
+        motionForward: forward));
   }
 
   /// Ride totals run while a ride records, and during a battery test so its

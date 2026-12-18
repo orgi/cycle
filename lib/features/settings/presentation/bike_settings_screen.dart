@@ -8,6 +8,7 @@ import '../../../core/models/home_layout.dart';
 import '../../../core/sync/profile_sync.dart';
 import '../../chains/presentation/chains_screen.dart';
 import '../../map/application/home_layout_providers.dart';
+import '../../motion/presentation/mount_calibration_screen.dart';
 import '../../power/presentation/power_dialogs.dart';
 import '../../wheels/application/wheel_providers.dart';
 import '../../wheels/presentation/wheels_screen.dart';
@@ -223,6 +224,7 @@ class BikeSettingsScreen extends ConsumerWidget {
             trailing: const Icon(Icons.edit_outlined),
             onTap: () => editBikeWeight(context, units, settings, save),
           ),
+          MountCalibrationTile(key: const Key('bikeMountTile'), bikeId: bike.id),
           const SettingsHeader('Wheels'),
           WheelSetsTile(key: const Key('bikeWheelsTile'), bikeId: bike.id),
           const SettingsHeader('Chain'),

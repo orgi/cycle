@@ -9,11 +9,14 @@ import 'package:cycle/core/models/bike_tyre.dart';
 import 'package:cycle/core/models/bike_profile.dart';
 import 'package:cycle/core/models/bike_settings.dart';
 import 'package:cycle/core/models/wheel_log.dart';
+import 'package:cycle/core/motion/motion_service.dart';
+import 'package:cycle/core/motion/mount_calibration.dart';
 import 'package:cycle/core/services/bike_profiles/bike_profiles_state.dart';
 import 'package:cycle/core/services/bike_profiles/wheel_log_store.dart';
 import 'package:cycle/core/services/settings/app_settings.dart';
 import 'package:cycle/core/weather/hourly_forecast.dart';
 import 'package:cycle/core/weather/ride_weather.dart';
+import 'package:cycle/features/motion/application/motion_providers.dart';
 import 'package:cycle/features/settings/application/bike_profile_providers.dart';
 import 'package:cycle/features/settings/application/settings_providers.dart';
 import 'package:cycle/features/dashboard/presentation/widgets/metric_tile.dart';
@@ -26,15 +29,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/fakes.dart';
+import '../support/motion_sim.dart';
 
 final _degPerMeter =
     1 / (6371000 * math.pi / 180 * math.cos(48 * math.pi / 180));
 
 /// [legs] metres east (positive) or west along 48° N at 25 km/h, a point a
-/// second, from 08:20 UTC; [power] on every point if given.
-List<TrackPoint> ride(List<double> legs, {int? power}) {
+/// second, from 08:20 UTC, up [grade] %; [power] on every point if given;
+/// with [motion] the phone's forward force for the slope on each point.
+List<TrackPoint> ride(List<double> legs,
+    {int? power, double grade = 0, bool motion = false, bool heights = true}) {
   final out = <TrackPoint>[];
-  var lon = 11.0;
+  var lon = 11.0, alt = 500.0;
+  final sine = math.sin(math.atan(grade / 100));
   var t = DateTime.utc(2026, 12, 12, 8, 20);
   const mps = 25 / 3.6;
   void add() => out.add(TrackPoint(
@@ -43,14 +50,16 @@ List<TrackPoint> ride(List<double> legs, {int? power}) {
         time: t,
         latitude: 48,
         longitude: lon,
-        altitude: 500,
+        altitude: heights ? alt : null,
         speedMps: mps,
         power: power,
+        motionForward: motion && out.isNotEmpty ? 9.80665 * sine : null,
       ));
   add();
   for (final meters in legs) {
     for (var s = 0; s < (meters.abs() / mps).round(); s++) {
       lon += meters.sign * mps * _degPerMeter;
+      alt += mps * sine;
       t = t.add(const Duration(seconds: 1));
       add();
     }
@@ -95,10 +104,13 @@ void main() {
     BikeSettings bike = const BikeSettings(kind: BikeKind.road, weightKg: 9),
     AppSettings app = const AppSettings(),
     WheelLog wheels = WheelLog.empty,
+    Map<String, MountCalibration>? mounts,
   }) async {
     await tester.pumpWidget(ProviderScope(
       key: UniqueKey(),
       overrides: [
+        mountCalibrationStoreProvider
+            .overrideWithValue(MemoryMountCalibrationStore(mounts)),
         wheelLogStoreProvider.overrideWithValue(MemoryWheelLogStore(wheels)),
         rideWeatherProvider(1).overrideWith((ref) => Stream.value(entry)),
         settingsStoreProvider.overrideWithValue(FakeSettingsStore(app)),
@@ -170,6 +182,51 @@ void main() {
     expect(
         tester.widget<MetricTile>(find.byKey(const Key('ridePowerBest_300'))).label,
         'Best 5 min');
+  });
+
+  testWidgets('the phone\'s motion sensors give the gradient, their zero '
+      'checked against the heights; without heights the bike\'s learned zero',
+      (tester) async {
+    String made() => tester.widget<Text>(find.byKey(const Key('ridePowerMade'))).data!;
+    await pump(tester, ride([6000], grade: 4));
+    final fromHeights = tile(tester, 'ridePowerAverage');
+    expect(made(), contains('gradient from the GPS heights'));
+
+    await pump(tester, ride([6000], grade: 4, motion: true));
+    expect(made(), contains('gradient from the phone\'s motion sensors (their '
+        'zero checked against the GPS heights)'));
+    int avg() => int.parse(tile(tester, 'ridePowerAverage'));
+    final heightsAvg = int.parse(fromHeights);
+    expect(avg(), closeTo(heightsAvg, 10));
+
+    // No heights: the motion alone, with the zero the bike learned (set up
+    // before this ride).
+    final phone = SimPhone();
+    final mount = MountCalibration.fromReadings(phone.still(0), phone.still(0),
+        at: DateTime.utc(2026, 12, 1));
+    await pump(tester, ride([6000], grade: 4, motion: true, heights: false),
+        mounts: {'b': mount});
+    expect(made(), contains('gradient from the phone\'s motion sensors ·'));
+    expect(avg(), closeTo(heightsAvg, 10));
+    await pump(tester, ride([6000], grade: 4, heights: false));
+    expect(made(), contains('no heights: flat'));
+    expect(avg(), lessThan(heightsAvg - 100));
+
+    // A zero the bike learned (the phone reading 3 % too steep) is taken
+    // off — but only if the mount was set up before the ride: set up again
+    // later, the phone may sit differently now.
+    final learned = mount.withOffset(0.03, 0.003);
+    await pump(tester, ride([6000], grade: 4, motion: true, heights: false),
+        mounts: {'b': learned});
+    // 3 % of the climb less: 84 kg × g × 0.03 × 6.94 m/s / 0.97 ≈ 177 W.
+    expect(avg(), closeTo(heightsAvg - 177, 15));
+    final later = MountCalibration.fromJson({
+      ...learned.toJson(),
+      'at': _track.endedAt!.add(const Duration(days: 1)).millisecondsSinceEpoch,
+    });
+    await pump(tester, ride([6000], grade: 4, motion: true, heights: false),
+        mounts: {'b': later});
+    expect(avg(), closeTo(heightsAvg, 10));
   });
 
   testWidgets('a short ride: only the best efforts that fit', (tester) async {

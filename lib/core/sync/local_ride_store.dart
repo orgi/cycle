@@ -101,6 +101,7 @@ class LocalRideStore {
             cadenceRpm: p.cadenceRpm,
             power: p.power,
             speedFromSensor: p.speedFromSensor,
+            motionForward: p.motionForward,
           ),
       ]),
     );
@@ -169,6 +170,7 @@ class LocalRideStore {
                 cadenceRpm: Value(p.cadenceRpm),
                 power: Value(p.power),
                 speedFromSensor: Value(p.speedFromSensor),
+                motionForward: Value(p.motionForward),
               ),
           ]));
     });

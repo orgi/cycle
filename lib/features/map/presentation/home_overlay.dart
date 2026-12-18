@@ -13,6 +13,7 @@ import '../../../core/widgets/every_second.dart';
 import '../../battery_test/application/battery_test_providers.dart';
 import '../../chains/application/chain_providers.dart';
 import '../../dashboard/application/ride_providers.dart';
+import '../../motion/application/motion_providers.dart';
 import '../../routing/application/follow_route_providers.dart';
 import '../../routing/domain/follow_route.dart';
 import '../../sensors/application/sensor_providers.dart';
@@ -741,8 +742,12 @@ class HomeTileView extends ConsumerWidget {
       case HomeTile.rideProfile:
         // The ride's profile in its speed colours, with the height here, the
         // climb so far and the gradient on top: ELEV, CLIMB and a gradient in
-        // one tile. The height shows before a ride too. On a followed route
-        // with heights, the gradient is the route's (no GPS noise, no lag).
+        // one tile. The height shows before a ride too. The gradient: the
+        // phone's motion sensors' in a calibrated mount, else on a followed
+        // route with heights the route's (no GPS noise, no lag), else the
+        // GPS's.
+        final motionGrade = ref.watch(
+            motionTrackingProvider.select((r) => r?.shownGradePercent));
         final routeGrade = ref.watch(routeGradeProvider);
         final (profile, climb, height, gpsGrade) = ref.watch(rideMetricsProvider
             .select((m) => (
@@ -752,7 +757,7 @@ class HomeTileView extends ConsumerWidget {
                   m.gradePercent,
                 )));
         final unit = units.elevationLabel;
-        final grade = routeGrade ?? gpsGrade;
+        final grade = motionGrade ?? routeGrade ?? gpsGrade;
         return _gestures(ElevationProfileStrip(
           label: tile.label,
           profile: profile,

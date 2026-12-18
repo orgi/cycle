@@ -178,7 +178,7 @@ void main() {
     });
   });
 
-  test('import keeps the bike and sensor-source columns', () async {
+  test('import keeps the bike, sensor-source and motion columns', () async {
     final source = AppDatabase(NativeDatabase(File('${tmp.path}/src.sqlite')));
     final start = DateTime.utc(2026, 6, 2, 8);
     final id = await source.createTrack(start, bikeProfileId: 'gravel');
@@ -188,6 +188,7 @@ void main() {
       latitude: 1,
       longitude: 2,
       speedFromSensor: const Value(true),
+      motionForward: const Value(0.7),
     ));
     await source.finalizeTrack(id,
         endedAt: start.add(const Duration(minutes: 1)),
@@ -204,6 +205,7 @@ void main() {
     final t = (await db.allTracks()).single;
     expect(t.bikeProfileId, 'gravel');
     expect((await db.pointsFor(t.id)).single.speedFromSensor, isTrue);
+    expect((await db.pointsFor(t.id)).single.motionForward, 0.7);
   });
 
   test('import does not bring back a ride that is in the trash', () async {

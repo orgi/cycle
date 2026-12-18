@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import '../motion/mount_calibration.dart';
+import '../motion/offset_fit.dart';
 import '../weather/ride_weather.dart';
 import '../weather/wind.dart';
 import 'power_estimate.dart';
@@ -106,6 +108,8 @@ class RidePower {
     this.tooFastSeconds = 0,
     this.distanceMeters = 0,
     this.best = const [],
+    this.withMotion = false,
+    this.motionOffset,
   });
 
   /// What the rider put into the pedals over the whole ride.
@@ -125,6 +129,14 @@ class RidePower {
 
   /// The ride had heights for a gradient (else: flat).
   final bool withGrade;
+
+  /// The phone's motion sensors gave the climbing and speeding up (where it
+  /// was in its calibrated mount), instead of the heights.
+  final bool withMotion;
+
+  /// The mount's zero error this ride's heights showed, and how well (null:
+  /// too little distance, or no motion).
+  final ({double offset, double sigma})? motionOffset;
 
   /// Time that would have taken more than [kMaxHumanWatts] (a car, a train,
   /// a GPS glitch): left out of [workJoules] and [movingSeconds].
@@ -284,12 +296,21 @@ List<double> _smoothed(List<double> raw, int half) {
 /// the ride's [weather], the wind along the way at the rider's height and
 /// the air's density from the temperature and height. Null for a ride that
 /// never moved.
+///
+/// With [motionForward] (each sample's forward force from a calibrated
+/// mount, m/s², over the time since the sample before; null where the
+/// phone wasn't in it), those intervals take climbing and speeding up
+/// together from it ([rideMotionForces]) — the zero error fitted against
+/// the ride's heights, starting from [motionPrior] (the bike's learned
+/// one).
 RidePower? ridePowerOf(
   List<RideSample> samples, {
   required double massKg,
   required double cdaM2,
   required double crr,
   RideWeather? weather,
+  List<double?>? motionForward,
+  ({double offset, double sigma})? motionPrior,
 }) {
   final n = samples.length;
   if (n < 2) return null;
@@ -326,6 +347,16 @@ RidePower? ridePowerOf(
   final steady = _median5(raw);
   final speeds = _smoothed(steady, 2);
   final calmer = _smoothed(steady, _calmerReach);
+  final motion = motionForward == null
+      ? null
+      : rideMotionForces(
+          samples,
+          distances,
+          speeds,
+          motionForward,
+          prior: motionPrior ?? (offset: 0, sigma: kMountOffsetSigma),
+        );
+  var withMotion = false;
 
   // Each interval's power first (null: no time, or standing).
   final m = n - 1;
@@ -344,7 +375,15 @@ RidePower? ridePowerOf(
     if (v < kPowerMovingMps) continue;
     final acceleration = gap ? 0.0 : (calmer[i + 1] - calmer[i]) / dt;
     final g0 = grades[i], g1 = grades[i + 1];
-    final grade = g0 != null && g1 != null ? (g0 + g1) / 2 : g0 ?? g1 ?? 0;
+    var grade = g0 != null && g1 != null ? (g0 + g1) / 2 : g0 ?? g1 ?? 0;
+    // The motion sensors' force is speeding up and slope together: the
+    // slope is what's left after the speeds' change.
+    final force = gap ? null : motion?.forces[i + 1];
+    if (force != null) {
+      final sine = ((force - acceleration) / kGravity).clamp(-0.5, 0.5);
+      grade = math.tan(math.asin(sine)) * 100;
+      withMotion = true;
+    }
     final w = weather?.at(distances[i], samples[i].time);
     final heading = headings[i + 1] ?? headings[i];
     var headwind = 0.0;
@@ -422,8 +461,83 @@ RidePower? ridePowerOf(
     movingSeconds: moving,
     into: into,
     withWind: withWind,
-    withGrade: withGrade,
+    withGrade: withGrade || withMotion,
+    withMotion: withMotion,
+    motionOffset: withMotion ? motion?.fit : null,
   );
+}
+
+/// The forward forces of a ride's samples (m/s², speeding up + g × slope;
+/// null where there's none), smoothed (the median of five against a kerb's
+/// knock, then the mean of five) and with the mount's zero error taken off:
+/// [prior] with what this ride's heights say ([OffsetFit] — the height the
+/// forces add up, ∫ force/g ds less the speed's change, drifts from the
+/// GPS's by the zero error per metre). [fit] is the ride's own measurement.
+({List<double?> forces, ({double offset, double sigma})? fit})
+    rideMotionForces(
+  List<RideSample> samples,
+  List<double> distances,
+  List<double> speeds,
+  List<double?> raw, {
+  required ({double offset, double sigma}) prior,
+}) {
+  final n = samples.length;
+  final heights = _medianHeights(samples);
+  final fit = OffsetFit();
+  var own = 0.0;
+  var running = false;
+  for (var i = 1; i < n; i++) {
+    final f = raw[i];
+    final dt =
+        samples[i].time.difference(samples[i - 1].time).inMilliseconds / 1000;
+    if (f == null || dt <= 0 || dt > _gapSeconds) {
+      running = false;
+      continue;
+    }
+    if (!running) {
+      fit.newRun();
+      own = 0;
+      running = true;
+      final h = heights[i - 1];
+      if (h != null && speeds[i - 1] >= 2) fit.add(distances[i - 1], own - h);
+    }
+    own += f / kGravity * (distances[i] - distances[i - 1]) -
+        (speeds[i] * speeds[i] - speeds[i - 1] * speeds[i - 1]) /
+            (2 * kGravity);
+    final h = heights[i];
+    if (h != null && speeds[i] >= 2) fit.add(distances[i], own - h);
+  }
+  final measured = fit.result;
+  final offset =
+      measured == null ? prior.offset : combineOffsets(prior, measured).offset;
+
+  // Median of five, then mean of five, over the samples that have one.
+  final medians = List<double?>.filled(n, null);
+  final near = <double>[];
+  for (var i = 0; i < n; i++) {
+    if (raw[i] == null) continue;
+    near.clear();
+    for (var j = math.max(0, i - 2); j <= math.min(n - 1, i + 2); j++) {
+      if (raw[j] case final v?) near.add(v);
+    }
+    near.sort();
+    medians[i] = near.length.isOdd
+        ? near[near.length ~/ 2]
+        : (near[near.length ~/ 2 - 1] + near[near.length ~/ 2]) / 2;
+  }
+  final forces = List<double?>.filled(n, null);
+  for (var i = 0; i < n; i++) {
+    if (medians[i] == null) continue;
+    var sum = 0.0, count = 0;
+    for (var j = math.max(0, i - 2); j <= math.min(n - 1, i + 2); j++) {
+      if (medians[j] case final v?) {
+        sum += v;
+        count++;
+      }
+    }
+    forces[i] = sum / count - kGravity * offset;
+  }
+  return (forces: forces, fit: measured);
 }
 
 /// A power meter's average over the moving time (coasting zeros included),

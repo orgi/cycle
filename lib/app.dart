@@ -10,6 +10,7 @@ import 'features/chains/presentation/chains_screen.dart';
 import 'features/settings/application/settings_providers.dart';
 import 'features/map/presentation/manage_maps_screen.dart';
 import 'features/map/presentation/map_screen.dart';
+import 'features/motion/presentation/mount_calibration_screen.dart';
 import 'features/places/presentation/ride_places_screen.dart';
 import 'features/routing/presentation/saved_routes_screen.dart';
 import 'features/sensors/presentation/sensors_screen.dart';
@@ -68,6 +69,11 @@ final GoRouter appRouter = GoRouter(
       path: '/bike-profiles/:id/wheels',
       builder: (context, state) =>
           WheelsScreen(bikeId: state.pathParameters['id']!),
+    ),
+    GoRoute(
+      path: '/bike-profiles/:id/mount',
+      builder: (context, state) =>
+          MountCalibrationScreen(bikeId: state.pathParameters['id']!),
     ),
     GoRoute(
       path: '/bike-profiles/:id/chains',

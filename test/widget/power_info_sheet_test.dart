@@ -39,6 +39,7 @@ PowerEstimate _riding({
   double airW = 52,
   double speedMps = 25 / 3.6,
   double? grade = 3,
+  GradeSource? source,
   double? headwind = 2,
 }) =>
     PowerEstimate(
@@ -49,6 +50,7 @@ PowerEstimate _riding({
         cdaM2: 0.38,
         crr: 0.006,
         gradePercent: grade,
+        gradeSource: grade == null ? null : source ?? GradeSource.gps,
         headwindMps: headwind,
       ),
     );
@@ -153,7 +155,14 @@ void main() {
 
   testWidgets('downhill with the wind behind: the parts that help are '
       'negative, the legs put in nothing', (tester) async {
-    await show(tester, _riding(climbW: -400, airW: -10, headwind: -3, grade: -8),
+    await show(
+        tester,
+        _riding(
+            climbW: -400,
+            airW: -10,
+            headwind: -3,
+            grade: -8,
+            source: GradeSource.route),
         routeGrade: -8);
     expect(text(tester, 'powerHeadline'), '~0 W');
     expect(part(tester, 'climb'), '−400 W');
@@ -162,6 +171,14 @@ void main() {
         text(tester, 'powerInputs'),
         '25 km/h, gradient -8 % (the route\'s). 11 km/h of wind behind you '
         'at your height.');
+  });
+
+  testWidgets('the gradient from the phone\'s motion sensors', (tester) async {
+    await show(tester, _riding(grade: 4.4, source: GradeSource.motion));
+    expect(
+        text(tester, 'powerInputs'),
+        '25 km/h, gradient 4 % (from the phone\'s motion sensors). 7 km/h of '
+        'wind against you at your height.');
   });
 
   testWidgets('a wind across: hardly any of it along the way', (tester) async {

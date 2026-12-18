@@ -8,6 +8,26 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-18
+
+### Added
+- The gradient from the phone's motion sensors, like a spirit-level app: once the
+  phone's mount is set up for a bike (its settings → Power estimate → "Gradient from the
+  phone": a reading, the bike turned round, another — any floor will do), GRADE, POWER
+  and each ride's power estimate take the slope from the phone instead of the GPS heights.
+  It follows the road at once, without the GPS heights' noise (on the A33 often metres
+  from one fix to the next), and POWER sees speeding up and braking the moment they
+  happen. Braking isn't read as a slope (the speed's change is taken off, and with a
+  gyroscope the bike's pitch is followed in between); leaning into a bend isn't read as
+  pitching. What's left of the zero — the rider squashing the tyres or a suspension fork —
+  is measured against the GPS heights over each ride and remembered for the bike. A phone
+  taken out of its mount is noticed and the GPS gradient is used until it's back. Works
+  without a gyroscope too, a little slower to follow. Nothing of it leaves the phone; the
+  sensors run only while a set-up bike is active and the app is in the foreground.
+- Rides keep the phone's forward force with each point, so a ride's power card uses the
+  phone's gradient too — also on another phone after a sync (older versions ignore it).
+  The ride database moves to schema 8 (backed up before the upgrade, as always).
+
 ## [0.33.0] - 2026-12-18
 
 ### Added
@@ -1168,7 +1188,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.33.0...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.34.0...HEAD
+[0.34.0]: https://github.com/orgi/cycle/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/orgi/cycle/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/orgi/cycle/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/orgi/cycle/compare/v0.30.0...v0.31.0

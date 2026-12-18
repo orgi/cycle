@@ -37,9 +37,10 @@ enum HomeTile {
           'area, about 2 km). Tap: details'),
   rideProfile('ride_profile', 'RIDE', 'Ride elevation profile',
       'Height from the start of the ride until now, coloured by speed, with '
-          'the height here, the climb so far and the gradient (on a followed '
-          'route with heights the route\'s, else from the GPS over the last '
-          '150 m)',
+          'the height here, the climb so far and the gradient (from the '
+          'phone\'s motion sensors once its mount is set up in the bike\'s '
+          'settings; else on a followed route with heights the route\'s, else '
+          'from the GPS over the last 150 m)',
       wide: true),
   routeProfile('route_profile', 'ROUTE', 'Route elevation profile',
       'Height along the whole followed route and where you are on it, with '

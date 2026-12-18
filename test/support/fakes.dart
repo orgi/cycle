@@ -4,6 +4,8 @@ import 'package:cycle/core/models/bike_profile.dart';
 import 'package:cycle/core/models/bike_settings.dart';
 import 'package:cycle/core/models/geo_sample.dart';
 import 'package:cycle/core/models/ride_place.dart';
+import 'package:cycle/core/motion/motion_sample.dart';
+import 'package:cycle/core/motion/motion_service.dart';
 import 'package:cycle/core/sensors/sensor_service.dart';
 import 'package:cycle/core/sensors/sensor_snapshot_merger.dart';
 import 'package:cycle/core/services/bike_profiles/bike_profiles_state.dart';
@@ -305,4 +307,23 @@ class FakeRidePlacesStore implements RidePlacesStore {
 
   @override
   Future<void> save(List<RidePlace> places) async => this.places = places;
+}
+
+/// A [MotionService] driven by the test: push samples via [emit]. Counts
+/// its listeners (the native sensors run only while there are some).
+class FakeMotionService implements MotionService {
+  late final StreamController<MotionSample> _controller =
+      StreamController<MotionSample>.broadcast(
+    onListen: () => listening = true,
+    onCancel: () => listening = false,
+  );
+
+  bool listening = false;
+
+  void emit(MotionSample s) => _controller.add(s);
+
+  Future<void> dispose() => _controller.close();
+
+  @override
+  Stream<MotionSample> samples() => _controller.stream;
 }

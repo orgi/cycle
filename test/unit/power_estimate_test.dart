@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cycle/core/metrics/power_estimate.dart';
 import 'package:cycle/core/models/bike_kind.dart';
 import 'package:cycle/core/models/bike_tyre.dart';
@@ -126,6 +128,29 @@ void main() {
         e.add(at(s), _in(4 + s * 0.5)); // +0.5 m/s every second
       }
       expect(e.current!.parts.accelerationW, closeTo(85 * 0.5 * 7, 0.01));
+    });
+
+    test('with the motion sensors\' force: the speeding up is what\'s left '
+        'after their slope, at once — not from the lagging speed', () {
+      final e = LivePowerEstimator(window: const Duration(seconds: 1));
+      final sine = math.sin(math.atan(0.04));
+      for (var s = 0; s <= 6; s++) {
+        // The GPS speed hasn't moved yet; the phone feels 0.8 m/s² more.
+        e.add(
+            at(s),
+            PowerInputs(
+              speedMps: _kmh25,
+              massKg: 85,
+              cdaM2: BikeKind.road.cdaM2,
+              crr: BikeKind.road.crr,
+              gradePercent: 4,
+              gradeSource: GradeSource.motion,
+              forwardMps2: 0.8 + kGravity * sine,
+            ));
+      }
+      final p = e.current!.parts;
+      expect(p.accelerationW, closeTo(85 * 0.8 * _kmh25, 0.01));
+      expect(p.climbW, closeTo(85 * kGravity * sine * _kmh25, 0.01));
     });
 
     test('one jumpy fix is averaged over the window', () {

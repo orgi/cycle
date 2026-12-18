@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/metrics/power_estimate.dart';
 import '../../../core/utils/format.dart';
 import '../../dashboard/application/ride_providers.dart';
-import '../../routing/application/follow_route_providers.dart';
 import '../../sensors/application/sensor_providers.dart';
 import '../../settings/application/bike_profile_providers.dart';
 import '../../settings/application/settings_providers.dart';
@@ -41,7 +40,6 @@ class PowerInfoSheet extends ConsumerWidget {
     final units = settings.units;
     final bike = ref.watch(activeBikeSetupProvider);
     final bikeId = ref.watch(bikeProfilesProvider.select((b) => b.activeId));
-    final onRoute = ref.watch(routeGradeProvider) != null;
     final recording = ref.watch(recordingProvider);
     final wind = ref.watch(currentWeatherProvider.select((w) => w.current?.windKmh));
 
@@ -63,7 +61,11 @@ class PowerInfoSheet extends ConsumerWidget {
         ? 'gradient not known (counted as flat${recording ? '' : ' — the GPS '
             'gradient needs a ride'})'
         : 'gradient ${grade.round()} % '
-            '(${onRoute ? 'the route\'s' : 'from the GPS'})';
+            '(${switch (inputs?.gradeSource) {
+              GradeSource.motion => 'from the phone\'s motion sensors',
+              GradeSource.route => 'the route\'s',
+              _ => 'from the GPS',
+            }})';
     final windText = headwind == null
         ? (wind == null
             ? 'Still air (no wind data)'

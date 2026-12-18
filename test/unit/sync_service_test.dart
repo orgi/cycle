@@ -67,6 +67,7 @@ class Phone {
         latitude: 47 + i / 1000,
         longitude: 11,
         heartRate: const Value(150),
+        motionForward: Value(i == 0 ? null : 0.1 * i),
       ));
     }
     await db.finalizeTrack(id,
@@ -140,6 +141,7 @@ void main() {
     final pts = await b.db.pointsFor(t.id);
     expect(pts, hasLength(3));
     expect(pts.first.heartRate, 150);
+    expect(pts.map((p) => p.motionForward), [null, 0.1, 0.2]);
 
     // Both took a full backup before their first sync.
     expect((await a.backupNames()).any((n) => n.contains('pre_first_sync')), isTrue);

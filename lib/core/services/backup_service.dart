@@ -162,6 +162,7 @@ class BackupService {
             cadenceRpm: Value(p.cadenceRpm),
             power: Value(p.power),
             speedFromSensor: Value(p.speedFromSensor),
+            motionForward: Value(p.motionForward),
           ));
         }
         await _db.finalizeTrack(

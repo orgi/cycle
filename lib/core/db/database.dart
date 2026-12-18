@@ -66,6 +66,11 @@ class TrackPoints extends Table {
   // can't be retroactively classified, since the source itself wasn't stored,
   // only the resulting number.
   BoolColumn get speedFromSensor => boolean().nullable()();
+  // The phone's forward force (m/s², speeding up + g × slope along the bike,
+  // no zero error taken off) over the time since the point before, from a
+  // calibrated mount (schema v8). Null without one, with the phone out of
+  // its mount, and for points recorded before.
+  RealColumn get motionForward => real().nullable()();
 }
 
 /// Remote sync files this device has already seen, with the ETag it saw and
@@ -176,7 +181,7 @@ class AppDatabase extends _$AppDatabase {
   @override
   int get schemaVersion => kSchemaVersion;
 
-  static const kSchemaVersion = 7;
+  static const kSchemaVersion = 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -213,6 +218,9 @@ class AppDatabase extends _$AppDatabase {
           }
           if (from < 7) {
             await _createTableIfMissing(m, rideWeathers);
+          }
+          if (from < 8) {
+            await _addColumnIfMissing(m, trackPoints, trackPoints.motionForward);
           }
         },
         beforeOpen: (_) async {

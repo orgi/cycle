@@ -5,6 +5,7 @@ import '../../../../core/db/database.dart';
 import '../../../../core/metrics/ride_power.dart';
 import '../../../../core/models/bike_setup.dart';
 import '../../../dashboard/presentation/widgets/metric_tile.dart';
+import '../../../motion/application/motion_providers.dart';
 import '../../../power/presentation/power_dialogs.dart';
 import '../../../settings/application/settings_providers.dart';
 import '../../../weather/application/ride_weather_providers.dart';
@@ -14,7 +15,8 @@ import 'stat_grid.dart';
 /// The ride's estimated power on its Stats tab: the average while moving and
 /// the best efforts, the work and food energy, what it went into, and what
 /// it was made from (the ride's bike, the rider's weight, the ride's wind if
-/// it has its weather). A power meter's own average and maximum are in the
+/// it has its weather, the phone's motion sensors where it was in a
+/// calibrated mount). A power meter's own average and maximum are in the
 /// tab's grid above.
 class RidePowerCard extends ConsumerStatefulWidget {
   const RidePowerCard({super.key, required this.track, required this.points});
@@ -43,16 +45,29 @@ class _RidePowerCardState extends ConsumerState<RidePowerCard> {
         widget.track.bikeProfileId,
         at: widget.track.endedAt ?? widget.track.startedAt);
     final rider = settings.riderWeightKg;
-    final inputs = (weather, rider, bike.cdaM2, bike.crr, bike.bikeWeightKg);
+    // The zero error the bike's mount had learned, if calibrated before
+    // this ride (a later calibration's axes aren't the ones it recorded on).
+    final mount = ref.watch(mountCalibrationsProvider
+        .select((m) => m[widget.track.bikeProfileId]));
+    final prior = mount != null && !mount.at.isAfter(widget.track.startedAt)
+        ? (offset: mount.offset, sigma: mount.offsetSigma)
+        : null;
+    final inputs =
+        (weather, rider, bike.cdaM2, bike.crr, bike.bikeWeightKg, prior);
     if (!identical(_points, widget.points) || inputs != _inputs) {
       _points = widget.points;
       _inputs = inputs;
+      final forward = widget.points.any((p) => p.motionForward != null)
+          ? [for (final p in widget.points) p.motionForward]
+          : null;
       _power = ridePowerOf(
         rideSamplesOf(widget.points),
         massKg: rider + bike.bikeWeightKg,
         cdaM2: bike.cdaM2,
         crr: bike.crr,
         weather: weather,
+        motionForward: forward,
+        motionPrior: prior,
       );
     }
     final power = _power;
@@ -117,7 +132,13 @@ class RidePowerView extends StatelessWidget {
           '${bike.weightTypical ? ' (typical)' : ''}, '
           '${bike.settings.kind.label.toLowerCase()}'
           '${bike.wheels == null && bike.tyre == null ? '' : ', ${bikeTyresText(bike)}'}',
-      p.withGrade ? 'gradient from the GPS heights' : 'no heights: flat',
+      p.withMotion
+          ? 'gradient from the phone\'s motion sensors'
+              '${p.motionOffset != null ? ' (their zero checked against the '
+                  'GPS heights)' : ''}'
+          : p.withGrade
+              ? 'gradient from the GPS heights'
+              : 'no heights: flat',
       p.withWind ? 'the ride\'s wind' : 'no wind (no weather for this ride)',
     ].join(' · ');
     return Column(

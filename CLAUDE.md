@@ -659,7 +659,8 @@ Germany), EUMETNET's 1024 km ones beyond DWD's coverage — the TEMP/WIND tiles'
 snow's grid-cell centres (≥ 0.05°, where the radar or its forecast shows rain in the area shown) to Open-Meteo, the
 followed route's points every 5 km (~2 km grid) with their heights to Open-Meteo for the WEATHER tile,
 and with "Weather for rides" on every ride's places every 10 km (~2 km grid) with heights and its
-hours — past rides too — to Open-Meteo).
+hours — past rides too — to Open-Meteo; the motion sensors' readings stay on the phone, only a
+ride's per-point forward force goes with the ride to the rider's own sync server).
 **Licence: GPL-3.0-or-later** (`LICENSE` is the verbatim FSF text, so GitHub detects it; keep
 it that way) **plus one GPL §7 additional permission in `NOTICE.md`**: app-store
 distribution (the App Store's terms add restrictions the GPL forbids; allowed as long as the
@@ -2132,6 +2133,85 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     model's watts ±12, the sheet, down with it 0 W, the ride's card with its best minute). Seen on the emulator
     with the real API (Monaco: 415 W up 5 % at 25 km/h, 80 + 9 kg, road; the sheet; the
     card); not yet on a phone.
+
+* **Gradient from the phone's motion sensors** (0.34.0; `lib/core/motion/` pure +
+  unit-tested, `lib/features/motion/`). Asked for by the rider ("there's a built-in app
+  'Wasserwaage', so why wouldn't it be possible to detect the gradient?") to make the power
+  estimate better than the GPS heights' 1-2 % (~60 W at 25 km/h); the turned-round
+  calibration was the rider's idea.
+  * **Native `cycle/motion` EventChannel** (`MainActivity.kt` SensorManager
+    `TYPE_ACCELEROMETER` + `TYPE_GYROSCOPE` at 20 ms; `MotionEvents` in `AppDelegate.swift`,
+    Core Motion device motion at 50 Hz): one mean a second, `[timeMs, accelCount, ax, ay,
+    az, gyroCount, gx, gy, gz]` in **Android's convention** (specific force in m/s², lying
+    still face up = (0, 0, +9.81); iOS sends −(gravity + userAcceleration) × g; rad/s; device
+    axes x right, y top, z out of the screen on both). Runs **only while Dart listens and
+    the app is in the foreground** (onResume/onPause, didBecomeActive/willResignActive); no
+    permission on either. No accelerometer → a stream error. `NativeMotionService` keeps
+    **one** `receiveBroadcastStream` for every listener (a second would replace the native
+    sink). iOS is unverified until tried on the iPhone; on Android check with
+    `adb emu sensor set acceleration x:y:z` and `dumpsys sensorservice` (the listeners gone
+    in the background).
+  * **Calibration** (`MountCalibration.fromReadings`, per bike, **local prefs**
+    `motion.calibrations`, not synced — each phone sits differently and has its own
+    sensor): two still readings (`StillReading`: 3 s within 8 % of g, no turning) with the
+    bike turned round between them, wheels on each other's spots. The floor's slope changes
+    sign, the phone's tilt doesn't: up = their mean, floor slope = half the difference (any
+    floor). Left = minus the phone's x edge square to up (portrait-locked app, phone facing
+    the rider), forward = left × up. A roll or the bars turned a little is second order.
+    Refused: a phone on its side (|x·up| > 0.7), moving, readings > 20 % apart. UI:
+    `/bike-profiles/:id/mount` (`MountCalibrationScreen`), the bike settings' "Gradient from
+    the phone" row (`MountCalibrationTile`, key `bikeMountTile`) under Power estimate.
+    Recalibrating keeps the learned zero (σ doubled).
+  * **Live** (`MotionTracker`, `motionTrackingProvider`, listened from `main()`; lazy: without
+    a calibration for the active bike it touches nothing — not the foreground, recording or
+    GPS — so plain unit tests that build POWER or the ride controller are unaffected; the
+    ride controller hands it each fix, `addFix`). Forward force F = f·forward = speeding up +
+    g·(slope + zero error). **Mounted check:** gravity > 35° from the bike's up for 3 s =
+    out of the mount (reading null, the GPS/route gradient used), < 20° for 5 s = back; a
+    second over 0.6-1.4 g or > 0.3 g sideways is skipped (a kerb). **Slope measured** = the
+    mean F over 4 s less the speed's change over the same 4 s (the GPS speed lags ~1 s; a
+    2 m/s² stop would read 20 %). **With a gyroscope** a complementary filter (gain 0.25/s)
+    follows the pitch in between and learns the gyro's drift (PI, critically damped,
+    ±0.02 rad/s). **The pitch is the rotation about the level axis**, not the bike's left
+    axis: leaning into a bend tips the left axis, and yaw × sin(lean) read as 7 rad of
+    pitch a minute; lean and turn rate are solved together (balanced: tan lean = v·r/g, 3
+    rounds). Without a gyro a 3 s low-pass. Shown gradient whole %, 0.6 % hysteresis.
+  * **The zero error** (rider squashing tyres/fork: up to ~1°, i.e. ~1.7 %): `OffsetFit` —
+    the height the forces add up (∫F/g ds − Δv²/2g) drifts from the GPS heights by the
+    zero per metre; least-squares slope over the distance, a separate intercept per run
+    (a run ends with the phone out of its mount or a gap > 3 s), σ = 8 m / √Σ L²; only
+    fixes ≥ 2 m/s, `isAccurateEnough`. Combined inverse-variance with the bike's learned zero
+    (`combineOffsets`, never surer than 0.2 %); after each ride
+    (`MountCalibrationsController.learn`, from the recording listener) it's kept — unless
+    the bike was recalibrated meanwhile (`at` differs).
+  * **Order: motion → route → GPS** for GRADE (RIDE profile) and POWER
+    (`PowerInputs.gradeSource`, the sheet names it). With motion, POWER's speeding up is
+    F − g·sin(slope) at once (`PowerInputs.forwardMps2`), and POWER also recomputes on each
+    motion second (before a ride at a steady speed the metrics don't change).
+  * **Per point: `TrackPoints.motionForward`** (schema **v8**, idempotent add), raw F (no
+    zero taken off) averaged over the seconds since the previous point (≤ 5), mm/s²
+    rounded; null out of the mount / not set up. **Synced** as `RidePoint` field 9 (older
+    apps read the first nine), kept by backup import. `ridePowerOf(motionForward:,
+    motionPrior:)` → `rideMotionForces`: median of five then mean of five (a single-second
+    step reads as a knock — fine for real rides, where speed changes take seconds), the
+    zero fitted against the ride's median heights with the bike's learned zero as prior
+    (only if calibrated before the ride); those intervals take slope = (F − the calmed GPS
+    acceleration)/g. `RidePower.withMotion`/`motionOffset`; the card says "gradient from
+    the phone's motion sensors (their zero checked against the GPS heights)".
+  * Tests: unit (`mount_calibration_test` — axes, any floor, roll/bars, refusals, JSON,
+    `StillReading`, `combineOffsets`; `motion_tracker_test` with `test/support/motion_sim.dart`
+    (a phone at a tilt on a bike: hills, braking with a GPS second late, a leaning bend,
+    gyro drift, tyre squash found against 3 m-noisy heights, out of / back in the mount, a
+    kerb, gaps; `OffsetFit` runs); `ride_power_test` "motion sensors" (no heights, jumping
+    heights, the zero fitted, out of the mount); `motion_providers_test` (no bike set up =
+    no sensors, foreground/background, POWER from motion, points saved + the zero learned
+    after a ride, recalibration, the store); the v8 migration, sync field, backup), widget
+    (`mount_calibration_screen_test` — the flow, a jolt, refused readings, no sensors,
+    remove, the bike settings' row; GRADE's order in `home_overlay_test`; the sheet; the
+    ride card), GUI `integration_test/motion_test.dart` (calibrated in Settings with a fake
+    sensor on a 3 % floor, a 6 % hill with height-less fixes: GRADE 6 and POWER = the
+    model ±15, the sheet, out of the mount "—", back 6, the points' forces, the card). Not
+    yet on a phone: check on the A33 (accelerometer + gyro, no barometer) and the iPhone.
 
 ## Known gotchas
 

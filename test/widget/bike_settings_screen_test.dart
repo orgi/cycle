@@ -325,8 +325,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(saved(await store.load(), 'road').settings!.homeLayout,
           HomeLayout.standard);
-      expect(find.text('Standard tiles'), findsOneWidget);
       expect(reset, findsNothing);
+      // The reset row went from the top of the list's view: back up to the
+      // row above it.
+      await tester.scrollUntilVisible(
+          find.byKey(const Key('homeLayoutTile')), -100);
+      expect(find.text('Standard tiles'), findsOneWidget);
     });
 
     testWidgets('"Edit" goes to the map, editing', (tester) async {

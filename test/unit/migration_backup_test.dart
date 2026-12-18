@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:cycle/core/db/database.dart';
 import 'package:cycle/core/db/migration_backup.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -59,7 +60,9 @@ void main() {
     final rides = await db.allTracks();
     expect(rides.single.name, 'Old ride');
     expect(rides.single.deletedAt, isNull);
-    expect(await db.pointsFor(rides.single.id), hasLength(1));
+    final points = await db.pointsFor(rides.single.id);
+    expect(points, hasLength(1));
+    expect(points.single.motionForward, isNull); // v8 column
     expect(await db.allSavedRoutesIncludingDeleted(), isEmpty); // v6 table
     await db.close();
 
@@ -105,5 +108,29 @@ void main() {
     expect(check.select('PRAGMA user_version').first.values.first,
         AppDatabase.kSchemaVersion);
     check.close();
+  });
+
+  test('a v8 database stamped back to v7 by an older build still opens and '
+      'keeps the motion sensors\' values', () async {
+    final dbFile = File('${tmp.path}/cycle.sqlite');
+    _writeV4(dbFile.path);
+    var db = AppDatabase(NativeDatabase(dbFile));
+    final id = (await db.allTracks()).single.id;
+    await db.addPoint(TrackPointsCompanion.insert(
+      trackId: id,
+      time: DateTime.utc(2026, 1, 1, 0, 0, 1),
+      latitude: 47.0,
+      longitude: 11.0,
+      motionForward: const Value(0.42),
+    ));
+    await db.close();
+    final raw = sqlite3.open(dbFile.path);
+    raw.execute('PRAGMA user_version = 7');
+    raw.close();
+
+    db = AppDatabase(NativeDatabase(dbFile));
+    final points = await db.pointsFor(id);
+    expect(points.map((p) => p.motionForward), [null, 0.42]);
+    await db.close();
   });
 }

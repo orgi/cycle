@@ -6,6 +6,8 @@ import 'package:cycle/core/weather/hourly_forecast.dart';
 import 'package:cycle/core/weather/ride_weather.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/motion_sim.dart' show noise;
+
 final _t0 = DateTime.utc(2026, 12, 12, 8, 20);
 // Metres per degree on the haversine's sphere (R = 6371 km), along 48° N.
 final _degPerMeter =
@@ -355,6 +357,155 @@ void main() {
     test('food energy: kcal ≈ kJ of work', () {
       final p = est(ride([(10000, 25 / 3.6, 0)]));
       expect(p.kcal, closeTo(p.workKj, p.workKj * 0.01));
+    });
+  });
+
+  group('motion sensors', () {
+    /// The forward force for [ride]'s samples: speeding up + g × (the
+    /// slope + [sag], the zero error); null for the first sample.
+    List<double?> motionOf(List<(double, double, double)> legs,
+        {double sag = 0}) {
+      final out = <double?>[null];
+      var v = legs.first.$1 == 0 ? 0.0 : legs.first.$2;
+      for (final (meters, mps, grade) in legs) {
+        if (meters == 0) {
+          for (var s = 0; s < mps; s++) {
+            out.add(-v + kGravity * sag);
+            v = 0;
+          }
+          continue;
+        }
+        final sine = math.sin(math.atan(grade / 100));
+        for (var s = 0; s < (meters.abs() / mps).round(); s++) {
+          out.add(mps - v + kGravity * (sine + sag));
+          v = mps;
+        }
+      }
+      return out;
+    }
+
+    /// The work the model puts into [legs] at steady speeds.
+    double exactWork(List<(double, double, double)> legs) => [
+          for (final (meters, mps, grade) in legs)
+            if (meters != 0) model(mps, grade: grade) * meters.abs() / mps,
+        ].fold(0.0, (a, b) => a + b);
+
+    RidePower withMotion(List<RideSample> s, List<double?> forward,
+            {({double offset, double sigma})? prior}) =>
+        ridePowerOf(s,
+            massKg: _mass,
+            cdaM2: _cda,
+            crr: _crr,
+            motionForward: forward,
+            motionPrior: prior)!;
+
+    test('speeding up and braking on the flat: not read as a slope', () {
+      // 5 → 10 m/s over 25 s, 60 s at 10, back to 5 over 25 s, 60 s at 5;
+      // three times, no heights; the phone feels only the speed's change.
+      final s = <RideSample>[];
+      final forward = <double?>[null];
+      var lon = 11.0, v = 5.0, t = _t0;
+      void add() => s.add((
+            time: t,
+            latitude: 48.0,
+            longitude: lon,
+            altitude: null,
+            speedMps: v,
+          ));
+      add();
+      void go(int seconds, double a) {
+        for (var i = 0; i < seconds; i++) {
+          v += a;
+          lon += v * _degPerMeter;
+          t = t.add(const Duration(seconds: 1));
+          add();
+          forward.add(a);
+        }
+      }
+      for (var k = 0; k < 3; k++) {
+        go(25, 0.2);
+        go(60, 0);
+        go(25, -0.2);
+        go(60, 0);
+      }
+      final p = withMotion(s, forward);
+      expect(p.withMotion, isTrue);
+      expect(p.into.climbW.abs(), lessThan(0.02 * p.workJoules));
+      expect(p.avgWatts, closeTo(est(s).avgWatts, 4));
+    });
+
+    test('no heights: the climbing comes from the motion', () {
+      final legs = [(3000.0, 7.0, 5.0)];
+      final s = ride(legs, heights: false);
+      expect(est(s).withGrade, isFalse); // flat without
+      final p = withMotion(s, motionOf(legs));
+      expect(p.withMotion, isTrue);
+      expect(p.withGrade, isTrue);
+      // The model's climbing on top of the same ride on the flat.
+      expect(p.avgWatts - est(s).avgWatts,
+          closeTo(model(7, grade: 5) - model(7), 1));
+      expect(p.into.climbW, closeTo(_mass * kGravity * 3000 * 0.05, 1500));
+    });
+
+    test('heights jumping by metres a second: the motion\'s slope, not the '
+        'jumps', () {
+      final legs = [(2000.0, 9.0, 6.0), (2000.0, 9.0, -6.0)];
+      final clean = ride(legs);
+      final jumpy = [
+        for (final (i, x) in clean.indexed)
+          (
+            time: x.time,
+            latitude: x.latitude,
+            longitude: x.longitude,
+            altitude: x.altitude! + 12 * noise(i),
+            speedMps: x.speedMps,
+          ),
+      ];
+      final want = exactWork(legs);
+      final p = withMotion(jumpy, motionOf(legs));
+      expect(p.withMotion, isTrue);
+      expect(p.workJoules, closeTo(want, want * 0.02));
+      // From the heights alone it's further out.
+      expect((est(jumpy).workJoules - want).abs(),
+          greaterThan((p.workJoules - want).abs() * 2));
+    });
+
+    test('the zero error (the rider squashing the tyres) is fitted against '
+        'the heights', () {
+      final legs = [
+        for (var i = 0; i < 4; i++) ...[
+          (800.0, 7.0, 3.0),
+          (800.0, 7.0, -2.0),
+          (800.0, 7.0, 0.0),
+        ],
+      ];
+      final s = ride(legs);
+      final want = exactWork(legs);
+      final forward = motionOf(legs, sag: 0.012);
+      final p = withMotion(s, forward);
+      expect(p.motionOffset!.offset, closeTo(0.012, 0.0005));
+      expect(p.workJoules, closeTo(want, want * 0.025));
+      // Without the heights it would be 1.2 % uphill all the way: ~70 W.
+      final blind = withMotion(ride(legs, heights: false), forward);
+      expect(blind.motionOffset, isNull);
+      expect(blind.avgWatts - p.avgWatts, greaterThan(50));
+      // A known zero (the bike's learned one) needs no heights.
+      final known = withMotion(ride(legs, heights: false), forward,
+          prior: (offset: 0.012, sigma: 0.002));
+      expect(known.workJoules, closeTo(want, want * 0.025));
+    });
+
+    test('where the phone wasn\'t in its mount, the heights again', () {
+      final legs = [(2000.0, 7.0, 4.0), (2000.0, 7.0, 4.0)];
+      final s = ride(legs);
+      final forward = motionOf(legs);
+      final half = [
+        for (final (i, f) in forward.indexed) i < forward.length / 2 ? f : null,
+      ];
+      final p = withMotion(s, half);
+      expect(p.withMotion, isTrue);
+      expect(p.avgWatts, closeTo(est(s).avgWatts, 3));
+      expect(withMotion(s, List.filled(s.length, null)).withMotion, isFalse);
     });
   });
 

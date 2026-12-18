@@ -32,6 +32,8 @@ import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:cycle/core/motion/motion_tracker.dart';
+import 'package:cycle/features/motion/application/motion_providers.dart';
 
 import '../support/fakes.dart';
 
@@ -680,6 +682,31 @@ void main() {
       expect(find.text('ft'), findsNWidgets(2));
     });
 
+    testWidgets('the gradient from the phone\'s motion sensors first, then a '
+        'followed route\'s, then the GPS\'s', (tester) async {
+      await pump(tester, layout: rideRow, ride: ride, overrides: [
+        motionTrackingProvider.overrideWith(() => _Motion(const MotionReading(
+            gradePercent: 5.2,
+            shownGradePercent: 5,
+            forwardMps2: 0.5,
+            offset: 0,
+            offsetSigma: 0.01))),
+        routeGradeProvider.overrideWith((ref) => 7),
+      ]);
+      expect(text(tester, 'rideProfileGrade'), '5');
+      await tester.pumpWidget(const SizedBox());
+      await pump(tester, layout: rideRow, ride: ride, overrides: [
+        motionTrackingProvider.overrideWith(() => _Motion(null)),
+        routeGradeProvider.overrideWith((ref) => 7),
+      ]);
+      expect(text(tester, 'rideProfileGrade'), '7');
+      await tester.pumpWidget(const SizedBox());
+      await pump(tester, layout: rideRow, ride: ride, overrides: [
+        motionTrackingProvider.overrideWith(() => _Motion(null)),
+      ]);
+      expect(text(tester, 'rideProfileGrade'), '-3');
+    });
+
     testWidgets('before a ride: the height already; no gradient yet',
         (tester) async {
       await pump(tester,
@@ -1149,4 +1176,11 @@ void main() {
       expect(inTile('190'), findsNothing);
     });
   });
+}
+
+class _Motion extends MotionTrackingController {
+  _Motion(this.fixed);
+  final MotionReading? fixed;
+  @override
+  MotionReading? build() => fixed;
 }

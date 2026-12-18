@@ -1125,6 +1125,17 @@ class $TrackPointsTable extends TrackPoints
       'CHECK ("speed_from_sensor" IN (0, 1))',
     ),
   );
+  static const VerificationMeta _motionForwardMeta = const VerificationMeta(
+    'motionForward',
+  );
+  @override
+  late final GeneratedColumn<double> motionForward = GeneratedColumn<double>(
+    'motion_forward',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1138,6 +1149,7 @@ class $TrackPointsTable extends TrackPoints
     cadenceRpm,
     power,
     speedFromSensor,
+    motionForward,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1225,6 +1237,15 @@ class $TrackPointsTable extends TrackPoints
         ),
       );
     }
+    if (data.containsKey('motion_forward')) {
+      context.handle(
+        _motionForwardMeta,
+        motionForward.isAcceptableOrUnknown(
+          data['motion_forward']!,
+          _motionForwardMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1278,6 +1299,10 @@ class $TrackPointsTable extends TrackPoints
         DriftSqlType.bool,
         data['${effectivePrefix}speed_from_sensor'],
       ),
+      motionForward: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}motion_forward'],
+      ),
     );
   }
 
@@ -1299,6 +1324,7 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
   final double? cadenceRpm;
   final int? power;
   final bool? speedFromSensor;
+  final double? motionForward;
   const TrackPoint({
     required this.id,
     required this.trackId,
@@ -1311,6 +1337,7 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
     this.cadenceRpm,
     this.power,
     this.speedFromSensor,
+    this.motionForward,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1337,6 +1364,9 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
     }
     if (!nullToAbsent || speedFromSensor != null) {
       map['speed_from_sensor'] = Variable<bool>(speedFromSensor);
+    }
+    if (!nullToAbsent || motionForward != null) {
+      map['motion_forward'] = Variable<double>(motionForward);
     }
     return map;
   }
@@ -1366,6 +1396,9 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
       speedFromSensor: speedFromSensor == null && nullToAbsent
           ? const Value.absent()
           : Value(speedFromSensor),
+      motionForward: motionForward == null && nullToAbsent
+          ? const Value.absent()
+          : Value(motionForward),
     );
   }
 
@@ -1386,6 +1419,7 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
       cadenceRpm: serializer.fromJson<double?>(json['cadenceRpm']),
       power: serializer.fromJson<int?>(json['power']),
       speedFromSensor: serializer.fromJson<bool?>(json['speedFromSensor']),
+      motionForward: serializer.fromJson<double?>(json['motionForward']),
     );
   }
   @override
@@ -1403,6 +1437,7 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
       'cadenceRpm': serializer.toJson<double?>(cadenceRpm),
       'power': serializer.toJson<int?>(power),
       'speedFromSensor': serializer.toJson<bool?>(speedFromSensor),
+      'motionForward': serializer.toJson<double?>(motionForward),
     };
   }
 
@@ -1418,6 +1453,7 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
     Value<double?> cadenceRpm = const Value.absent(),
     Value<int?> power = const Value.absent(),
     Value<bool?> speedFromSensor = const Value.absent(),
+    Value<double?> motionForward = const Value.absent(),
   }) => TrackPoint(
     id: id ?? this.id,
     trackId: trackId ?? this.trackId,
@@ -1432,6 +1468,9 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
     speedFromSensor: speedFromSensor.present
         ? speedFromSensor.value
         : this.speedFromSensor,
+    motionForward: motionForward.present
+        ? motionForward.value
+        : this.motionForward,
   );
   TrackPoint copyWithCompanion(TrackPointsCompanion data) {
     return TrackPoint(
@@ -1450,6 +1489,9 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
       speedFromSensor: data.speedFromSensor.present
           ? data.speedFromSensor.value
           : this.speedFromSensor,
+      motionForward: data.motionForward.present
+          ? data.motionForward.value
+          : this.motionForward,
     );
   }
 
@@ -1466,7 +1508,8 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
           ..write('heartRate: $heartRate, ')
           ..write('cadenceRpm: $cadenceRpm, ')
           ..write('power: $power, ')
-          ..write('speedFromSensor: $speedFromSensor')
+          ..write('speedFromSensor: $speedFromSensor, ')
+          ..write('motionForward: $motionForward')
           ..write(')'))
         .toString();
   }
@@ -1484,6 +1527,7 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
     cadenceRpm,
     power,
     speedFromSensor,
+    motionForward,
   );
   @override
   bool operator ==(Object other) =>
@@ -1499,7 +1543,8 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
           other.heartRate == this.heartRate &&
           other.cadenceRpm == this.cadenceRpm &&
           other.power == this.power &&
-          other.speedFromSensor == this.speedFromSensor);
+          other.speedFromSensor == this.speedFromSensor &&
+          other.motionForward == this.motionForward);
 }
 
 class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
@@ -1514,6 +1559,7 @@ class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
   final Value<double?> cadenceRpm;
   final Value<int?> power;
   final Value<bool?> speedFromSensor;
+  final Value<double?> motionForward;
   const TrackPointsCompanion({
     this.id = const Value.absent(),
     this.trackId = const Value.absent(),
@@ -1526,6 +1572,7 @@ class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
     this.cadenceRpm = const Value.absent(),
     this.power = const Value.absent(),
     this.speedFromSensor = const Value.absent(),
+    this.motionForward = const Value.absent(),
   });
   TrackPointsCompanion.insert({
     this.id = const Value.absent(),
@@ -1539,6 +1586,7 @@ class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
     this.cadenceRpm = const Value.absent(),
     this.power = const Value.absent(),
     this.speedFromSensor = const Value.absent(),
+    this.motionForward = const Value.absent(),
   }) : trackId = Value(trackId),
        time = Value(time),
        latitude = Value(latitude),
@@ -1555,6 +1603,7 @@ class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
     Expression<double>? cadenceRpm,
     Expression<int>? power,
     Expression<bool>? speedFromSensor,
+    Expression<double>? motionForward,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -1568,6 +1617,7 @@ class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
       if (cadenceRpm != null) 'cadence_rpm': cadenceRpm,
       if (power != null) 'power': power,
       if (speedFromSensor != null) 'speed_from_sensor': speedFromSensor,
+      if (motionForward != null) 'motion_forward': motionForward,
     });
   }
 
@@ -1583,6 +1633,7 @@ class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
     Value<double?>? cadenceRpm,
     Value<int?>? power,
     Value<bool?>? speedFromSensor,
+    Value<double?>? motionForward,
   }) {
     return TrackPointsCompanion(
       id: id ?? this.id,
@@ -1596,6 +1647,7 @@ class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
       cadenceRpm: cadenceRpm ?? this.cadenceRpm,
       power: power ?? this.power,
       speedFromSensor: speedFromSensor ?? this.speedFromSensor,
+      motionForward: motionForward ?? this.motionForward,
     );
   }
 
@@ -1635,6 +1687,9 @@ class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
     if (speedFromSensor.present) {
       map['speed_from_sensor'] = Variable<bool>(speedFromSensor.value);
     }
+    if (motionForward.present) {
+      map['motion_forward'] = Variable<double>(motionForward.value);
+    }
     return map;
   }
 
@@ -1651,7 +1706,8 @@ class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
           ..write('heartRate: $heartRate, ')
           ..write('cadenceRpm: $cadenceRpm, ')
           ..write('power: $power, ')
-          ..write('speedFromSensor: $speedFromSensor')
+          ..write('speedFromSensor: $speedFromSensor, ')
+          ..write('motionForward: $motionForward')
           ..write(')'))
         .toString();
   }
@@ -3655,6 +3711,7 @@ typedef $$TrackPointsTableCreateCompanionBuilder =
       Value<double?> cadenceRpm,
       Value<int?> power,
       Value<bool?> speedFromSensor,
+      Value<double?> motionForward,
     });
 typedef $$TrackPointsTableUpdateCompanionBuilder =
     TrackPointsCompanion Function({
@@ -3669,6 +3726,7 @@ typedef $$TrackPointsTableUpdateCompanionBuilder =
       Value<double?> cadenceRpm,
       Value<int?> power,
       Value<bool?> speedFromSensor,
+      Value<double?> motionForward,
     });
 
 final class $$TrackPointsTableReferences
@@ -3750,6 +3808,11 @@ class $$TrackPointsTableFilterComposer
 
   ColumnFilters<bool> get speedFromSensor => $composableBuilder(
     column: $table.speedFromSensor,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get motionForward => $composableBuilder(
+    column: $table.motionForward,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3836,6 +3899,11 @@ class $$TrackPointsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<double> get motionForward => $composableBuilder(
+    column: $table.motionForward,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$TracksTableOrderingComposer get trackId {
     final $$TracksTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -3903,6 +3971,11 @@ class $$TrackPointsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<double> get motionForward => $composableBuilder(
+    column: $table.motionForward,
+    builder: (column) => column,
+  );
+
   $$TracksTableAnnotationComposer get trackId {
     final $$TracksTableAnnotationComposer composer = $composerBuilder(
       composer: this,
@@ -3966,6 +4039,7 @@ class $$TrackPointsTableTableManager
                 Value<double?> cadenceRpm = const Value.absent(),
                 Value<int?> power = const Value.absent(),
                 Value<bool?> speedFromSensor = const Value.absent(),
+                Value<double?> motionForward = const Value.absent(),
               }) => TrackPointsCompanion(
                 id: id,
                 trackId: trackId,
@@ -3978,6 +4052,7 @@ class $$TrackPointsTableTableManager
                 cadenceRpm: cadenceRpm,
                 power: power,
                 speedFromSensor: speedFromSensor,
+                motionForward: motionForward,
               ),
           createCompanionCallback:
               ({
@@ -3992,6 +4067,7 @@ class $$TrackPointsTableTableManager
                 Value<double?> cadenceRpm = const Value.absent(),
                 Value<int?> power = const Value.absent(),
                 Value<bool?> speedFromSensor = const Value.absent(),
+                Value<double?> motionForward = const Value.absent(),
               }) => TrackPointsCompanion.insert(
                 id: id,
                 trackId: trackId,
@@ -4004,6 +4080,7 @@ class $$TrackPointsTableTableManager
                 cadenceRpm: cadenceRpm,
                 power: power,
                 speedFromSensor: speedFromSensor,
+                motionForward: motionForward,
               ),
           withReferenceMapper: (p0) => p0
               .map(

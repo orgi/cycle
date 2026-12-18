@@ -3,6 +3,10 @@ package com.cycleapp.cycle
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -63,6 +67,10 @@ import java.io.File
  *    default network, the cue for ride sync to check whether its server is
  *    reachable now. Registered only while the activity is in the foreground —
  *    sync runs only while the app is open.
+ *  - `cycle/motion` (EventChannel): the accelerometer and gyroscope, sampled
+ *    ~50 times a second and sent as one mean a second (`MotionSample` in
+ *    Dart: the motion-sensor gradient of a calibrated mount). Registered only
+ *    while Dart listens and the activity is in the foreground.
  */
 class MainActivity : FlutterActivity() {
     private val TAG = "CycleGpx"
@@ -124,6 +132,22 @@ class MainActivity : FlutterActivity() {
     private val networkChannel = "cycle/network"
     private var networkEvents: EventChannel.EventSink? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    // Motion sensors: sums since the last second's event.
+    private val motionChannel = "cycle/motion"
+    private var motionEvents: EventChannel.EventSink? = null
+    private var motionListener: SensorEventListener? = null
+    private val motionHandler = Handler(Looper.getMainLooper())
+    private val accelSum = DoubleArray(3)
+    private val gyroSum = DoubleArray(3)
+    private var accelCount = 0
+    private var gyroCount = 0
+    private val motionTick = object : Runnable {
+        override fun run() {
+            sendMotion()
+            motionHandler.postDelayed(this, 1000)
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -357,6 +381,20 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        EventChannel(messenger, motionChannel).setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                    motionEvents = events
+                    updateMotionSensors()
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    motionEvents = null
+                    updateMotionSensors()
+                }
+            },
+        )
+
         EventChannel(messenger, networkChannel).setStreamHandler(
             object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
@@ -401,6 +439,66 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /// The motion sensors run only while Dart listens and the app is in the
+    /// foreground. ~50 Hz (SENSOR_DELAY_GAME's 20 ms), summed on the main
+    /// looper and sent as one mean a second: `[timeMs, accelCount, ax, ay,
+    /// az, gyroCount, gx, gy, gz]` (m/s², rad/s, the phone's axes). No
+    /// accelerometer: an error, so Dart knows there's nothing to wait for.
+    private fun updateMotionSensors() {
+        val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
+        val wanted = motionEvents != null && isForeground
+        if (wanted && motionListener == null) {
+            val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            if (accel == null) {
+                motionEvents?.error("no_sensor", "no accelerometer", null)
+                return
+            }
+            val gyro = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+            val listener = object : SensorEventListener {
+                override fun onSensorChanged(e: SensorEvent) {
+                    val sum = when (e.sensor.type) {
+                        Sensor.TYPE_ACCELEROMETER -> { accelCount++; accelSum }
+                        Sensor.TYPE_GYROSCOPE -> { gyroCount++; gyroSum }
+                        else -> return
+                    }
+                    sum[0] += e.values[0].toDouble()
+                    sum[1] += e.values[1].toDouble()
+                    sum[2] += e.values[2].toDouble()
+                }
+
+                override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {}
+            }
+            resetMotionSums()
+            sm.registerListener(listener, accel, 20000, motionHandler)
+            if (gyro != null) sm.registerListener(listener, gyro, 20000, motionHandler)
+            motionListener = listener
+            motionHandler.postDelayed(motionTick, 1000)
+        } else if (!wanted && motionListener != null) {
+            sm.unregisterListener(motionListener)
+            motionListener = null
+            motionHandler.removeCallbacks(motionTick)
+        }
+    }
+
+    private fun resetMotionSums() {
+        accelSum.fill(0.0)
+        gyroSum.fill(0.0)
+        accelCount = 0
+        gyroCount = 0
+    }
+
+    private fun sendMotion() {
+        val events = motionEvents ?: return
+        val a = accelCount.coerceAtLeast(1).toDouble()
+        val g = gyroCount.coerceAtLeast(1).toDouble()
+        events.success(listOf(
+            System.currentTimeMillis(), accelCount,
+            accelSum[0] / a, accelSum[1] / a, accelSum[2] / a,
+            gyroCount, gyroSum[0] / g, gyroSum[1] / g, gyroSum[2] / g,
+        ))
+        resetMotionSums()
+    }
+
     /// Registers or drops the GPS request to match the current state. The
     /// request itself is never cycled per fix — once registered it stays
     /// continuously open (the only thing that holds a lock on this hardware);
@@ -421,6 +519,7 @@ class MainActivity : FlutterActivity() {
         isForeground = true
         updateLocationUpdates()
         updateNetworkCallback()
+        updateMotionSensors()
     }
 
     override fun onPause() {
@@ -428,6 +527,7 @@ class MainActivity : FlutterActivity() {
         isForeground = false
         updateLocationUpdates()
         updateNetworkCallback()
+        updateMotionSensors()
     }
 
     /// One continuous GPS request; every fix is streamed to Dart. Held open for
@@ -509,6 +609,8 @@ class MainActivity : FlutterActivity() {
         stopLocationUpdates()
         networkEvents = null
         updateNetworkCallback()
+        motionEvents = null
+        updateMotionSensors()
         super.onDestroy()
     }
 
