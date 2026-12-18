@@ -129,6 +129,29 @@ void main() {
     );
   });
 
+  testWidgets("a forecast: its time, in its own colour, DWD's credit", (
+    tester,
+  ) async {
+    final ahead = frameTime.add(const Duration(minutes: 45));
+    final forecast = RadarFrame(
+      time: ahead,
+      image: DwdRadarSource.grid,
+      provider: RadarProvider.dwd,
+      issued: frameTime,
+    );
+    await pump(
+      tester,
+      RadarState(RadarStatus.ready, frame, null, true, forecast, 45),
+      // The picture it's made from is 25 minutes old: a forecast never
+      // reads as an old picture.
+      now: frameTime.add(const Duration(minutes: 25)),
+    );
+    expect(text(tester).data, 'Forecast ${hhmm(ahead)}');
+    expect(text(tester).style!.color, kRadarForecastColor);
+    expect(owner(tester), ' · © DWD');
+    expect(find.byKey(const Key('radarCreditOpera')), findsNothing);
+  });
+
   testWidgets('an old picture says how old, in amber', (tester) async {
     // DWD's from 20 minutes (it can be 15 minutes old just before the
     // next arrives), OPERA's from 30 (one missed).

@@ -4,15 +4,18 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/db/database.dart';
 import '../../../../core/metrics/ride_power.dart';
 import '../../../../core/models/bike_setup.dart';
+import '../../../dashboard/presentation/widgets/metric_tile.dart';
 import '../../../power/presentation/power_dialogs.dart';
 import '../../../settings/application/settings_providers.dart';
 import '../../../weather/application/ride_weather_providers.dart';
 import '../../../wheels/application/wheel_providers.dart';
+import 'stat_grid.dart';
 
-/// The ride's estimated power on its Stats tab: the average while moving,
-/// the work and food energy, what it went into, and what it was made from
-/// (the ride's bike, the rider's weight, the ride's wind if it has its
-/// weather). A power meter's average beside it, where the ride has one.
+/// The ride's estimated power on its Stats tab: the average while moving and
+/// the best efforts, the work and food energy, what it went into, and what
+/// it was made from (the ride's bike, the rider's weight, the ride's wind if
+/// it has its weather). A power meter's own average and maximum are in the
+/// tab's grid above.
 class RidePowerCard extends ConsumerStatefulWidget {
   const RidePowerCard({super.key, required this.track, required this.points});
 
@@ -29,8 +32,6 @@ class _RidePowerCardState extends ConsumerState<RidePowerCard> {
   List<TrackPoint>? _points;
   Object? _inputs;
   RidePower? _power;
-  double? _metered;
-  int? _meteredMax;
 
   @override
   Widget build(BuildContext context) {
@@ -53,9 +54,6 @@ class _RidePowerCardState extends ConsumerState<RidePowerCard> {
         crr: bike.crr,
         weather: weather,
       );
-      _metered = meteredAvgWatts(widget.points
-          .map((p) => (speedMps: p.speedMps, watts: p.power)));
-      _meteredMax = meteredMaxWatts(widget.points.map((p) => p.power));
     }
     final power = _power;
     if (power == null) return const SizedBox.shrink();
@@ -72,8 +70,6 @@ class _RidePowerCardState extends ConsumerState<RidePowerCard> {
     }
     return RidePowerView(
       power: power,
-      meteredWatts: _metered,
-      meteredMaxWatts: _meteredMax,
       riderKg: rider,
       bike: bike,
       weightText: (kg) => formatWeight(kg, settings.units),
@@ -81,7 +77,10 @@ class _RidePowerCardState extends ConsumerState<RidePowerCard> {
   }
 }
 
-/// [RidePowerCard]'s content.
+/// [RidePowerCard]'s content: the estimate's numbers as tiles like the
+/// Stats tab's others — average and best efforts, then work and food
+/// energy with why the two come out alike — then what the work went into
+/// and what it was made from.
 class RidePowerView extends StatelessWidget {
   const RidePowerView({
     super.key,
@@ -89,15 +88,9 @@ class RidePowerView extends StatelessWidget {
     required this.riderKg,
     required this.bike,
     required this.weightText,
-    this.meteredWatts,
-    this.meteredMaxWatts,
   });
 
   final RidePower power;
-
-  /// A power meter's average over the ride, and its highest reading.
-  final double? meteredWatts;
-  final int? meteredMaxWatts;
   final double riderKg;
 
   /// The ride's bike with the wheels it was ridden on.
@@ -107,17 +100,9 @@ class RidePowerView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = power;
-    const white = TextStyle(color: Colors.white);
     const small = TextStyle(color: Colors.white38, fontSize: 12);
     String pc(double share) => '${(share * 100).round()} %';
-    String watts(double w) => '~${(w / 5).round() * 5} W';
-    final best = p.best.isEmpty
-        ? null
-        : 'Best: ${[
-            for (final b in p.best) '${b.seconds ~/ 60} min ${watts(b.watts)}',
-          ].join(' · ')}';
-    final metered = meteredWatts;
-    final meteredMax = meteredMaxWatts;
+    String watts(double w) => '${(w / 5).round() * 5}';
     final sh = p.shares;
     final into = sh == null
         ? null
@@ -135,63 +120,85 @@ class RidePowerView extends StatelessWidget {
       p.withGrade ? 'gradient from the GPS heights' : 'no heights: flat',
       p.withWind ? 'the ride\'s wind' : 'no wind (no weather for this ride)',
     ].join(' · ');
-    Widget row(IconData icon, String text, {Key? key}) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 3),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                  width: 26,
-                  child: Icon(icon, size: 18, color: Colors.white54)),
-              Expanded(child: Text(text, key: key, style: white)),
-            ],
-          ),
-        );
-    return Container(
+    return Column(
       key: const Key('ridePowerCard'),
-      margin: const EdgeInsets.only(top: 4, bottom: 8),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('POWER (ESTIMATED)',
-              style: TextStyle(
-                  color: Colors.white54,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600)),
-          const SizedBox(height: 4),
-          row(Icons.bolt_outlined,
-              '${watts(p.avgWatts)} on average while moving',
-              key: const Key('ridePowerAverage')),
-          if (best != null)
-            row(Icons.emoji_events_outlined, best,
-                key: const Key('ridePowerBest')),
-          if (metered != null)
-            row(
-                Icons.bolt,
-                'Your power meter: ${metered.round()} W on average'
-                '${meteredMax == null ? '' : ', max $meteredMax W'}',
-                key: const Key('ridePowerMetered')),
-          row(
-              Icons.local_fire_department_outlined,
-              '${_thousands(p.workKj)} kJ of work — about '
-              '${_thousands(p.kcal)} kcal burnt',
-              key: const Key('ridePowerWork')),
-          if (into != null)
-            row(Icons.pie_chart_outline, into, key: const Key('ridePowerInto')),
-          const SizedBox(height: 4),
-          Text(
-            '$made. Rough: give or take 20 % or more. Your weight: Settings → '
-            'Bikes; the bike\'s kind and weight: its settings.',
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 8, 4, 6),
+          child: Text(
+            'ESTIMATED POWER — ROUGH, GIVE OR TAKE 20 %',
+            style: TextStyle(
+              color: Colors.white54,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        StatGrid(
+          tiles: [
+            MetricTile(
+              key: const Key('ridePowerAverage'),
+              label: 'Avg power',
+              value: watts(p.avgWatts),
+              unit: 'W while moving',
+            ),
+            for (final b in p.best)
+              MetricTile(
+                key: Key('ridePowerBest_${b.seconds}'),
+                label: 'Best ${b.seconds ~/ 60} min',
+                value: watts(b.watts),
+                unit: 'W',
+              ),
+          ],
+        ),
+        // Work and food energy: always a row of their own.
+        StatGrid(
+          tiles: [
+            MetricTile(
+              key: const Key('ridePowerWork'),
+              label: 'Work',
+              value: _thousands(p.workKj),
+              unit: 'kJ into the pedals',
+            ),
+            MetricTile(
+              key: const Key('ridePowerKcal'),
+              label: 'Food energy',
+              value: _thousands(p.kcal),
+              unit: 'kcal burnt',
+            ),
+          ],
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 4),
+          child: Text(
+            'About the same number, and that\'s right: muscles turn only '
+            'about a quarter of the food energy they burn into work (the rest '
+            'is heat), and 1 kcal is 4.184 kJ — so 1 kJ of work takes about '
+            '1 kcal.',
+            key: Key('ridePowerKcalNote'),
+            style: small,
+          ),
+        ),
+        if (into != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+            child: Text(
+              into,
+              key: const Key('ridePowerInto'),
+              style: const TextStyle(color: Colors.white70),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 6, 4, 8),
+          child: Text(
+            '$made. Your weight: Settings → Bikes; the bike\'s kind and '
+            'weight: its settings.',
             key: const Key('ridePowerMade'),
             style: small,
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

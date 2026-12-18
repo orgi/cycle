@@ -79,17 +79,28 @@ class DwdRadarSource implements RadarSource {
     );
   }
 
-  /// The request for one tile: its box, the frame's time, and — below full
-  /// resolution — its size in pixels (the server then thins it out).
-  Uri tileUri(DateTime time, RadarTileKey key) {
+  /// The request for one tile: its box, the frame's time, the analysis it's
+  /// from ([issued], for a forecast; the time itself for an observed
+  /// picture), and — below full resolution — its size in pixels (the server
+  /// then thins it out).
+  ///
+  /// The analysis must be named: the coverage holds every forecast run (one
+  /// every 5 minutes, each 2 hours ahead), and a time asked without one came
+  /// from the *oldest* run reaching it (on 15 Dec 2026, +30 min from the
+  /// newest analysis came out as the forecast made 90 minutes earlier). For
+  /// an observed picture it makes no difference (checked: the same answer
+  /// at the newest time and 30 and 60 minutes back).
+  Uri tileUri(DateTime time, RadarTileKey key, {DateTime? issued}) {
     final b = grid.tileBox(key.level, key.index);
     final stamp = time.toUtc().toIso8601String();
+    final from = (issued ?? time).toUtc().toIso8601String();
     return _base.resolve(
       'wcs?service=WCS&version=2.0.1&request=GetCoverage'
       '&coverageId=$_coverage&format=image%2Ftiff'
       '&subset=Lat(${b.south},${b.north})'
       '&subset=Long(${b.west},${b.east})'
       '&subset=time(%22$stamp%22)'
+      '&subset=REFERENCE_TIME(%22$from%22)'
       '${key.level > 0 ? '&scaleSize=i(${b.width}),j(${b.height})' : ''}'
       '&geotiff:compression=Deflate',
     );
@@ -123,9 +134,10 @@ class DwdRadarSource implements RadarSource {
   Future<Uint8List> tile(
     DateTime time,
     RadarGrid image,
-    RadarTileKey key,
-  ) async {
-    final response = await _get(tileUri(time, key));
+    RadarTileKey key, {
+    DateTime? issued,
+  }) async {
+    final response = await _get(tileUri(time, key, issued: issued));
     if (response.statusCode >= 500) {
       throw RadarUnreachable('HTTP ${response.statusCode}');
     }

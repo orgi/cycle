@@ -10,6 +10,7 @@ import 'package:cycle/features/map/presentation/live_track_marker.dart';
 import 'package:cycle/features/map/presentation/map_screen.dart';
 import 'package:cycle/core/weather/open_meteo.dart';
 import 'package:cycle/features/radar/application/radar_providers.dart';
+import 'package:cycle/features/radar/presentation/radar_credit.dart';
 import 'package:cycle/features/radar/presentation/radar_overlay.dart';
 import 'package:cycle/features/weather/application/weather_providers.dart';
 import 'package:cycle/features/settings/application/settings_providers.dart';
@@ -81,6 +82,15 @@ void main() {
           );
         }
         final q = Uri.decodeComponent(r.url.query);
+        // A forecast (its time after the analysis named): the rain moved
+        // east, 0.01° a minute.
+        final asked = DateTime.parse(
+          RegExp(r'time\("([^"]+)"\)').firstMatch(q)![1]!,
+        );
+        final from = DateTime.parse(
+          RegExp(r'REFERENCE_TIME\("([^"]+)"\)').firstMatch(q)![1]!,
+        );
+        final rainLon = 11.58 + 0.01 * asked.difference(from).inMinutes;
         final lat = RegExp(r'Lat\(([-\d.]+),([-\d.]+)\)').firstMatch(q)!;
         final lon = RegExp(r'Long\(([-\d.]+),([-\d.]+)\)').firstMatch(q)!;
         final south = double.parse(lat[1]!), north = double.parse(lat[2]!);
@@ -94,7 +104,7 @@ void main() {
             sample: (c, row) {
               final la = north - (row + 0.5) * 0.009;
               final lo = west + (c + 0.5) * 0.013;
-              return (la - 48.14).abs() < 0.09 && (lo - 11.58).abs() < 0.13
+              return (la - 48.14).abs() < 0.09 && (lo - rainLon).abs() < 0.13
                   ? 0.4
                   : -0.001;
             },
@@ -264,6 +274,82 @@ void main() {
         ),
       );
       expect(requests.length, operaAsks, reason: 'nothing more from OPERA');
+      expect(tester.takeException(), isNull);
+
+      // DWD's 2-hour forecast, from the layers menu: the bar over the
+      // bottom tiles, at the picture itself.
+      DateTime? pictureTime() =>
+          (tester.state(find.byType(RadarOverlay)) as dynamic).pictureTime
+              as DateTime?;
+      String hhmm(DateTime t) {
+        final l = t.toLocal();
+        return '${l.hour.toString().padLeft(2, '0')}:'
+            '${l.minute.toString().padLeft(2, '0')}';
+      }
+
+      expect(pictureTime(), reference);
+      await tester.tap(find.byKey(const Key('mapLayersMenu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('radarForecastItem')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('radarForecastBar')), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('radarForecastOffset'))).data,
+        'Radar',
+      );
+      // An hour ahead (the slider's middle): DWD's forecast made from the
+      // picture shown — the request names both — drawn alone, its time on
+      // the credit line in the forecast's colour.
+      final tilesBefore = dwdAsks.length;
+      final slider = find.byKey(const Key('radarForecastSlider'));
+      await tester.tapAt(tester.getCenter(slider));
+      final ahead = reference.add(const Duration(hours: 1));
+      for (var i = 0; i < 50 && pictureTime() != ahead; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(
+        tester.widget<Text>(find.byKey(const Key('radarForecastOffset'))).data,
+        '+60 min',
+      );
+      expect(pictureTime(), ahead);
+      final forecastTiles = dwdAsks.skip(tilesBefore).toList();
+      expect(forecastTiles, isNotEmpty);
+      for (final t in forecastTiles) {
+        final q = Uri.decodeComponent(t.query);
+        expect(q, contains('time("${ahead.toIso8601String()}")'));
+        expect(
+          q,
+          contains('REFERENCE_TIME("${reference.toIso8601String()}")'),
+        );
+      }
+      final forecastCredit = tester.widget<Text>(
+        find.byKey(const Key('radarCreditText')),
+      );
+      expect(forecastCredit.data, 'Forecast ${hhmm(ahead)}');
+      expect(forecastCredit.style!.color, kRadarForecastColor);
+      expect(find.text(' · © DWD'), findsOneWidget);
+      expect(requests.length, operaAsks, reason: 'OPERA has no forecast');
+
+      // Played: it steps on by itself, loading the steps ahead.
+      await tester.tap(find.byKey(const Key('radarForecastPlay')));
+      for (var i = 0; i < 50 && pictureTime() == ahead; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(pictureTime()!.isAfter(ahead), isTrue);
+      await tester.tap(find.byKey(const Key('radarForecastPlay'))); // pause
+      await tester.pump();
+
+      // Closed: the picture of now again.
+      await tester.tap(find.byKey(const Key('radarForecastClose')));
+      for (var i = 0; i < 50 && pictureTime() != reference; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(find.byKey(const Key('radarForecastBar')), findsNothing);
+      expect(pictureTime(), reference);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('radarCreditText'))).data,
+        startsWith('Radar ${hhmm(reference)}'),
+      );
       expect(tester.takeException(), isNull);
 
       // The menu shows it on; switching it off removes picture and credit.

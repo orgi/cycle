@@ -656,7 +656,7 @@ off there as they land. Still open: open-source licences screen, OpenAndroMaps p
 without `MANAGE_EXTERNAL_STORAGE`, privacy policy (it must name what leaves the phone: the radar's
 tiles — DWD's ~250 km ones from maps.dwd.de (its newest time asked at a fixed point in the middle of
 Germany), EUMETNET's 1024 km ones beyond DWD's coverage — the TEMP/WIND tiles' and the dot's wind arrow's ~2 km position + height to Open-Meteo, the radar
-snow's grid-cell centres (≥ 0.05°, where the radar sees rain in the area shown) to Open-Meteo, the
+snow's grid-cell centres (≥ 0.05°, where the radar or its forecast shows rain in the area shown) to Open-Meteo, the
 followed route's points every 5 km (~2 km grid) with their heights to Open-Meteo for the WEATHER tile,
 and with "Weather for rides" on every ride's places every 10 km (~2 km grid) with heights and its
 hours — past rides too — to Open-Meteo).
@@ -1464,6 +1464,7 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     `TIME` is a **forecast** frame — the product runs to +2 h, the planned nowcast); tiles =
     WCS 2.0.1 `GetCoverage` of `dwd__Niederschlagsradar` (= `Radar_rv_product_1x1km_ger`,
     field RV_ANALYSIS) with `subset=Lat(s,n)`, `Long(w,e)`, `time("ISO")`,
+    **`REFERENCE_TIME("ISO")`** (the analysis; see the forecast below),
     `geotiff:compression=Deflate`, below level 0 `scaleSize=i(W),j(H)`. The answer is a
     big-endian tiled Deflate float32 GeoTIFF, georeferenced by ModelTransformation (34264),
     EPSG 4326, on the server's own grid (~0.0129° × 0.0087°, the box widened ~3 % each side),
@@ -1601,6 +1602,39 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     the area shown). **Controller tests step the fake clock 10 s at a time with the fake
     timers** (`wait`): moving `now` to the end first and pumping the whole span made timers
     fire with a later `now` than their own time, and a 1-minute retry ran ~26 times.
+  * **DWD's 2-hour forecast** (0.33.0; `RadarForecastBar`, `radar_forecast_bar.dart`).
+    The same coverage holds DWD's nowcast: every analysis is moved on for 2 h in 5-min
+    steps (`RadarProvider.forecastRange`; OPERA has none — its `tile` refuses an `issued`).
+    **Always name the analysis** (`REFERENCE_TIME`, `DwdRadarSource.tileUri`'s `issued`, the
+    picture's own time for an observed one): asked without it, a time ahead came from the
+    *oldest* run reaching it — on 15 Dec 2026 +30 min matched the run made 90 min earlier
+    (+5…+120 from one run all differ; +125 snaps to +120; for analyses pinned = unpinned at
+    now, −30 and −60). A forecast frame is a `RadarFrame` with `issued` (`isForecast`).
+    **Controller:** `openForecast` (bar at 0 = the picture), `showForecast(m)` (5-min steps,
+    ≤ 120), `closeForecast`; `RadarState.forecastMinutes` (null = closed) and `.forecast`
+    (the frame, null at 0 or without a DWD picture). Forecast frames are cached per step for
+    the current DWD picture (`_forecastFrame`; a newer picture makes them all anew — the
+    shown one reloads at once) and forgotten on close / radar off; `request(area)` also loads
+    the shown step's tiles (`_loadForecast`, single-flight per step, failed tiles wait 30 s).
+    `preloadForecast` loads every step in play order (from the one after the shown, wrapping)
+    and `forecastReady(m)` says whether a step has its tiles. **`whenComplete(() => map.remove(k))`
+    returns the future itself and waits for it — forever**: the cleanup is a block. While a
+    forecast is shown, `drawn`/`shown` = [forecast]; the overlay draws it **alone** (no OPERA
+    layer — it would mix two times) and reports no coverage (that would start OPERA for
+    nothing); the snow stars are today's weather on the forecast's rain. Credit: "Forecast
+    HH:MM" in `kRadarForecastColor` (light blue, never amber). **The bar** (above the credit
+    line, over the bottom tiles — `map_screen` closes it when a ride starts): play/pause,
+    a `Slider` 0-120 (24 divisions), "+35 min" over the time, ×. Playing steps every 700 ms,
+    waits up to 6 beats for the next step's tiles, holds 2 at the end, then from 0; dragging
+    pauses. Opened from the layers menu ("Rain forecast (2 h)", `radarForecastItem`, only
+    with the radar on) or the sheet's "Show the forecast" (only on DWD's picture). Played
+    through over a few rainy 280 km tiles, up to ~3 MB. Tests: `radar_controller_test`
+    ("DWD's forecast": frames named with the picture, a newer picture, play order, close,
+    no DWD picture / radar off), `dwd_radar_source_test` (REFERENCE_TIME in both requests),
+    `radar_source_test` (OPERA refuses), widget `radar_forecast_bar_test` (slider, play
+    waiting/holding/restart, drag pauses, nothing without a picture), the credit and the sheet,
+    GUI `radar_test` (Munich → menu → +60 → tiles asked with time + REFERENCE_TIME, the
+    overlay's `pictureTime`, the credit; played; closed → the picture again).
   * **Credit (CC BY):** `RadarCredit` on the OSM credit's line, to its left (the line is
     now a `Row`): colour scale, picture time or why there's none ("Radar …", "Radar
     offline", "No radar data"), then "· © DWD" / "· © EUMETNET" (whose pictures are drawn,
@@ -2048,9 +2082,17 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     818 W, ride averages up to 483 W. Speeds: **the median of five** (a glitch's fix or
     two), then averaged over 5 samples, **the acceleration over 9**: GPS speeds jitter, and
     over 5 the A33's rides spent a median 6.5 % of their work "speeding up", over 9 ~5 %
-    (their stops are in that). A gap > 10 s counts d/dt and no acceleration. Shows the average while moving, kJ and kcal (≈ kJ at 24 %
-    efficiency), the shares (air / climbing / rolling / speeding up), what it used, and a
-    meter's average beside it (`meteredAvgWatts`, if ≥ half the moving points have one).
+    (their stops are in that). A gap > 10 s counts d/dt and no acceleration. **Shown as `MetricTile`s like the tab's other stats**
+    (0.33.0; `StatGrid`, `stat_grid.dart`, the tab's 2-column grid of 100 dp rows, shared):
+    "Avg power" + the best efforts, then "Work" kJ and "Food energy" kcal in a row of their
+    own, with a line on why they're about the same number (kcal = J / 0.24 / 4184: muscles
+    ~24 % efficient, 1 kcal = 4.184 kJ — the rider took 114 kJ = 114 kcal for a bug), then
+    the shares (air / climbing / rolling / speeding up) and what it used. Until 0.32 it was
+    sentences in a card ("~185 W on average while moving", "114 kJ of work — about 114 kcal
+    burnt"), which read as a different kind of stat. **A meter's numbers are only in the
+    grid above** — "Avg power (meter)" (`rideAvgPowerTile`, `meteredAvgWatts` over the
+    moving time if ≥ half the moving points have a reading, else the plain mean) and "Max
+    power (meter)"; the card's meter line, a second average of the same meter, is gone.
     **Too fast for anyone** (`kMaxHumanWatts` 1500 W): such intervals are left out
     (`tooFastSeconds`) **with the 4 each way** the speed averaging carried some of it into
     (a 3 s glitch at 126 km/h otherwise added 20 W to the best minute); a ride is
@@ -2064,8 +2106,8 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     O(n)). Nothing shorter than a minute: over seconds the estimate is GPS noise; over a
     minute the speeding-up work is the kinetic energy's change between the window's ends
     and climbing's the height gained. **A meter's maximum** (`meteredMaxWatts`) is real:
-    "max … W" on the card's meter line and a "Max power" tile (`rideMaxPowerTile`) in the
-    stats grid beside "Avg power". Replayed over the A33 backup's ~400 rides > 5 km
+    a "Max power (meter)" tile (`rideMaxPowerTile`) in the stats grid beside "Avg power
+    (meter)". Replayed over the A33 backup's ~400 rides > 5 km
     (gravel, 75 + 12 kg, no weather): average median 189 W (one in ten < 139, > 235, max
     299); best 1 / 5 / 20 min medians 308 / 243 / 228 W, maxima 625 / 513 / 355 W (the
     513 is a real 5 min at 48 km/h on the flat — in still air, since the backup has no

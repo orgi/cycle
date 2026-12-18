@@ -56,6 +56,8 @@ class RadarState {
     this.frame,
     this.fallback,
     this.primaryDrawn = true,
+    this.forecast,
+    this.forecastMinutes,
   ]);
 
   /// Of the picture as a whole: DWD's, or OPERA's while DWD has none.
@@ -73,14 +75,25 @@ class RadarState {
   /// only places beyond DWD's coverage, drawn from OPERA's).
   final bool primaryDrawn;
 
+  /// DWD's forecast the map shows instead of the pictures (only DWD's, and
+  /// only where it reaches: OPERA has none), with the tiles loaded so far.
+  /// Null unless the forecast bar shows a time ahead and DWD has a picture.
+  final RadarFrame? forecast;
+
+  /// The forecast bar: null while it's closed, else how many minutes ahead
+  /// of DWD's picture it shows (0: the picture itself).
+  final int? forecastMinutes;
+
   /// The frames to draw, DWD's first.
   List<RadarFrame> get frames => [?frame, ?fallback];
 
   /// The frames whose pictures the map shows, DWD's first: the credit's.
-  List<RadarFrame> get drawn => [
-    if (frame != null && (primaryDrawn || fallback == null)) frame!,
-    ?fallback,
-  ];
+  List<RadarFrame> get drawn => forecast != null
+      ? [forecast!]
+      : [
+          if (frame != null && (primaryDrawn || fallback == null)) frame!,
+          ?fallback,
+        ];
 
   /// The picture whose time the map shows.
   RadarFrame? get shown => drawn.firstOrNull;
@@ -90,12 +103,14 @@ class RadarState {
 ///
 /// While the overlay is switched on (`AppSettings.radarOverlay`) and the app
 /// is in the foreground, it fetches DWD's newest picture, and the next one
-/// when that should be out (every 5 minutes, 3-8 minutes after its time).
+/// when that should be out (every 5 minutes, 3-10 minutes after its time).
 /// Only the tiles of the area the map shows ([request]) are downloaded.
 /// OPERA's European picture (every 15 minutes) is fetched only while the
 /// map shows somewhere beyond DWD's coverage ([coverage], from the drawn
-/// picture) or DWD has none. Nothing runs in the background or while it's
-/// off.
+/// picture) or DWD has none. With the forecast bar open ([openForecast]),
+/// DWD's forecast for a time up to 2 hours ahead ([showForecast]) is drawn
+/// instead, made from the picture shown. Nothing runs in the background or
+/// while it's off.
 final radarControllerProvider = NotifierProvider<RadarController, RadarState>(
   RadarController.new,
 );
@@ -120,6 +135,16 @@ class RadarController extends Notifier<RadarState> {
   );
   RadarArea? _area;
 
+  /// The forecast bar: null while closed, else the minutes ahead it shows.
+  int? _forecastMinutes;
+
+  /// DWD's forecast frames made from its picture of [_forecastsOf], by
+  /// minutes ahead, with the tiles loaded so far.
+  final Map<int, RadarFrame> _forecasts = {};
+  DateTime? _forecastsOf;
+  final Map<int, Future<void>> _forecastLoading = {};
+  final Map<(int, RadarTileKey), DateTime> _forecastFailedAt = {};
+
   /// The drawn picture reached beyond DWD's coverage; it had some of DWD's.
   bool _beyondPrimary = false;
   bool _primaryDrawn = true;
@@ -142,6 +167,7 @@ class RadarController extends Notifier<RadarState> {
       _fallback.clear();
       _beyondPrimary = false;
       _primaryDrawn = true;
+      _closeForecast();
       return const RadarState(RadarStatus.off);
     }
     // Back from the background (or the switch flipped): check at once; the
@@ -175,7 +201,18 @@ class RadarController extends Notifier<RadarState> {
     final status = primary != null || fallback == null
         ? _primary.status
         : _fallback.status;
-    return RadarState(status, primary, fallback, _primaryDrawn);
+    final minutes = _forecastMinutes;
+    final forecast = minutes != null && minutes > 0 && primary != null
+        ? _forecastFrame(primary, minutes)
+        : null;
+    return RadarState(
+      status,
+      primary,
+      fallback,
+      _primaryDrawn,
+      forecast,
+      minutes,
+    );
   }
 
   void _publish() {
@@ -186,6 +223,9 @@ class RadarController extends Notifier<RadarState> {
     if (_fallbackNeeded && _active && _fallback.idle) {
       unawaited(_fallback.refresh());
     }
+    // A forecast shown, perhaps made again from a newer picture: its tiles.
+    final minutes = _forecastMinutes;
+    if (state.forecast != null && minutes != null) _loadForecast(minutes);
   }
 
   /// Looks for pictures newer than the ones shown and loads them with the
@@ -201,6 +241,147 @@ class RadarController extends Notifier<RadarState> {
     if (!_active) return;
     _primary.requestTiles(area);
     if (_fallbackNeeded) _fallback.requestTiles(area);
+    final minutes = _forecastMinutes;
+    if (minutes != null && minutes > 0) _loadForecast(minutes);
+  }
+
+  /// The forecast's steps (minutes ahead of DWD's picture) and how far it
+  /// goes: every 5 minutes up to 2 hours.
+  static final int forecastStepMinutes = RadarProvider.dwd.interval.inMinutes;
+  static final int forecastRangeMinutes =
+      RadarProvider.dwd.forecastRange.inMinutes;
+
+  /// Opens the forecast bar, at the picture itself (0 minutes ahead).
+  void openForecast() {
+    _forecastMinutes = 0;
+    _publish();
+  }
+
+  /// Closes the forecast bar: the map shows the pictures again, and the
+  /// forecast's tiles are forgotten.
+  void closeForecast() {
+    _closeForecast();
+    _publish();
+  }
+
+  void _closeForecast() {
+    _forecastMinutes = null;
+    _forecasts.clear();
+    _forecastsOf = null;
+    _forecastFailedAt.clear();
+  }
+
+  /// The forecast bar shows the forecast [minutes] ahead of DWD's picture
+  /// (to its 5-minute steps, at most 2 hours; 0 = the picture itself).
+  void showForecast(int minutes) {
+    final step = forecastStepMinutes;
+    final m = ((minutes / step).round() * step).clamp(0, forecastRangeMinutes);
+    if (_forecastMinutes == m) return;
+    _forecastMinutes = m;
+    _publish();
+  }
+
+  /// Whether the forecast [minutes] ahead has its tiles for the area shown
+  /// (or they failed just now): for playing it without blank frames.
+  bool forecastReady(int minutes) {
+    final base = state.frame, area = _area;
+    if (minutes <= 0 || base == null || area == null) return true;
+    final f = _forecastFrame(base, minutes);
+    final (:level, :tiles) = f.tilesFor(area);
+    final now = _now();
+    return tiles.every((i) {
+      final key = RadarTileKey(level, i);
+      return f.tiles.containsKey(key) || _failedRecently(minutes, key, now);
+    });
+  }
+
+  /// Loads every step's tiles for the area shown, in the order playing
+  /// shows them: from the step after the one shown to 2 hours, then from
+  /// the start. Stops when the bar closes.
+  Future<void> preloadForecast() async {
+    final step = forecastStepMinutes, range = forecastRangeMinutes;
+    final from = (_forecastMinutes ?? 0) >= range ? 0 : _forecastMinutes ?? 0;
+    for (var i = 1; i <= range ~/ step; i++) {
+      if (_forecastMinutes == null || !_active || state.frame == null) return;
+      await _loadForecast((from + i * step - step) % range + step);
+    }
+  }
+
+  bool _failedRecently(int minutes, RadarTileKey key, DateTime now) =>
+      _forecastFailedAt[(minutes, key)]
+          ?.add(tileRetryAfter)
+          .isAfter(now) ??
+      false;
+
+  /// The forecast [minutes] ahead made from [base] (a new picture makes them
+  /// all anew).
+  RadarFrame _forecastFrame(RadarFrame base, int minutes) {
+    if (_forecastsOf != base.time) {
+      _forecasts.clear();
+      _forecastFailedAt.clear();
+      _forecastsOf = base.time;
+    }
+    return _forecasts[minutes] ??= RadarFrame(
+      time: base.time.add(Duration(minutes: minutes)),
+      image: base.image,
+      provider: base.provider,
+      issued: base.time,
+    );
+  }
+
+  /// Loads the forecast [minutes] ahead's missing tiles for the area shown.
+  /// Single-flight per step; again if the map moved on meanwhile.
+  Future<void> _loadForecast(int minutes) =>
+      _forecastLoading[minutes] ??= _loadForecastTiles(minutes).whenComplete(
+        // A block, not `=> remove(…)`: that returns this very future, and
+        // whenComplete would wait for it — forever.
+        () {
+          _forecastLoading.remove(minutes);
+        },
+      );
+
+  Future<void> _loadForecastTiles(int minutes) async {
+    while (true) {
+      final base = state.frame, area = _area;
+      if (base == null || area == null || !_active) return;
+      if (_forecastMinutes == null) return;
+      final f = _forecastFrame(base, minutes);
+      final (:level, :tiles) = f.tilesFor(area);
+      final now = _now();
+      final missing = [
+        for (final i in tiles)
+          if (!f.tiles.containsKey(RadarTileKey(level, i)) &&
+              !_failedRecently(minutes, RadarTileKey(level, i), now))
+            RadarTileKey(level, i),
+      ];
+      if (missing.isEmpty) return;
+      final source = ref.read(radarSourceProvider);
+      final loaded = <RadarTileKey, Uint8List>{};
+      await Future.wait(
+        missing.map((key) async {
+          try {
+            loaded[key] = await source.tile(
+              f.time,
+              f.image,
+              key,
+              issued: f.issued,
+            );
+          } on RadarUnreachable {
+            _forecastFailedAt[(minutes, key)] = _now();
+          } on FormatException {
+            _forecastFailedAt[(minutes, key)] = _now();
+          }
+        }),
+      );
+      // Only into the forecasts of the same picture (a newer one makes them
+      // anew), and only while the bar is open.
+      if (_forecastMinutes == null || _forecastsOf != f.issued) return;
+      if (loaded.isNotEmpty) {
+        _forecasts[minutes] = _forecasts[minutes]!.withTiles(loaded);
+        if (_forecastMinutes == minutes) _publish();
+      }
+      if (identical(_area, area)) return;
+    }
   }
 
   /// What the overlay's picture found: whether some of it is beyond DWD's

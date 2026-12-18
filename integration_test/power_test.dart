@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:cycle/app.dart';
+import 'package:cycle/features/dashboard/presentation/widgets/metric_tile.dart';
 import 'package:cycle/core/db/database.dart';
 import 'package:cycle/core/metrics/power_estimate.dart';
 import 'package:cycle/core/models/bike_kind.dart';
@@ -252,16 +253,19 @@ void main() {
             .first);
     await tester.pumpAndSettle();
     String text(String key) => tester.widget<Text>(find.byKey(Key(key))).data!;
-    final avg = RegExp(r'^~(\d+) W on average while moving$')
-        .firstMatch(text('ridePowerAverage'));
-    expect(avg, isNotNull);
+    // The estimate's numbers: tiles like the Stats tab's others.
+    int stat(String key) => int.parse(
+        tester.widget<MetricTile>(find.byKey(Key(key))).value.replaceAll(' ', ''));
+    final avg = stat('ridePowerAverage');
+    expect(avg, greaterThan(0));
     // About a minute and a half moving: a best minute, nothing longer — and
     // that minute is mostly the climb, well above the whole ride's average
     // (the descent's 0 W in it).
-    final best =
-        RegExp(r'^Best: 1 min ~(\d+) W$').firstMatch(text('ridePowerBest'));
-    expect(best, isNotNull, reason: text('ridePowerBest'));
-    expect(int.parse(best![1]!), greaterThan(int.parse(avg![1]!) * 1.2));
+    expect(find.byKey(const Key('ridePowerBest_300')), findsNothing);
+    expect(stat('ridePowerBest_60'), greaterThan(avg * 1.2));
+    // Work and food energy: about the same number, and why.
+    expect(stat('ridePowerKcal'), closeTo(stat('ridePowerWork'), 2));
+    expect(find.byKey(const Key('ridePowerKcalNote')), findsOneWidget);
     expect(text('ridePowerInto'), contains('climbing'));
     expect(
         text('ridePowerMade'),

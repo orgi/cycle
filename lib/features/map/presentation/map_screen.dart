@@ -30,7 +30,9 @@ import '../../dashboard/application/keep_screen_on_providers.dart';
 import '../../dashboard/application/ride_providers.dart';
 import '../../dashboard/presentation/ride_notice_presenter.dart';
 import '../../places/application/ride_places_providers.dart';
+import '../../radar/application/radar_providers.dart';
 import '../../radar/presentation/radar_credit.dart';
+import '../../radar/presentation/radar_forecast_bar.dart';
 import '../../radar/presentation/radar_overlay.dart';
 import '../../tracks/application/oruxmaps_import_service.dart';
 import '../../weather/presentation/map_wind.dart';
@@ -569,6 +571,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
     // Bottom stats with the OpenStreetMap credit below them, clear of the
     // system bar (see osmCreditLayout). Rides start and stop on the TIME tile
     // (see HomeOverlay); there is no Start/Stop button below.
+    // Only whether the rain forecast's bar is open (not its every step).
+    final forecastOpen = ref.watch(
+      radarControllerProvider.select((s) => s.forecastMinutes != null),
+    );
     final bottomLayout = osmCreditLayout(
       inset: MediaQuery.of(context).viewPadding.bottom,
       insetIsSeeThrough: defaultTargetPlatform == TargetPlatform.iOS,
@@ -586,10 +592,14 @@ class _MapScreenState extends ConsumerState<MapScreen>
     ref.listen(rideNoticeProvider, (_, notice) {
       if (notice != null) _notices.show(ScaffoldMessenger.of(context), notice);
     });
-    // The chain reminder stays until dismissed — or the next ride starts.
+    // The chain reminder stays until dismissed — or the next ride starts;
+    // so does the rain forecast's bar (it covers the bottom tiles).
     ref.listen(recordingProvider, (was, recording) {
       if (recording && was != true) {
         _notices.dismissReminder(ScaffoldMessenger.of(context));
+        if (ref.read(radarControllerProvider).forecastMinutes != null) {
+          ref.read(radarControllerProvider.notifier).closeForecast();
+        }
       }
     });
     // The first hold of a stop by the hand over the screen: how long the
@@ -931,6 +941,15 @@ class _MapScreenState extends ConsumerState<MapScreen>
           // Open-Meteo's (CC BY) for weather without a credit of its own
           // beside it (the wind arrow at the dot, the TEMP/WIND tile) before
           // OSM's.
+          // The rain forecast's time line, while it's open: just above the
+          // credit line, over the bottom tiles (closed when a ride starts).
+          if (forecastOpen)
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: bottomLayout.creditBottom + 20,
+              child: const RadarForecastBar(),
+            ),
           Positioned(
             left: 8,
             right: 8,
@@ -1116,12 +1135,17 @@ class _MapLayersMenu extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final (radar, wind) = ref.watch(
         settingsProvider.select((s) => (s.radarOverlay, s.windArrow)));
+    final forecastOpen = ref.watch(
+        radarControllerProvider.select((s) => s.forecastMinutes != null));
     return PopupMenuButton<String>(
       key: const Key('mapLayersMenu'),
       icon: Icon(radar || wind ? Icons.layers : Icons.layers_outlined),
       tooltip: 'Map layers',
       onSelected: (value) => switch (value) {
         'radar' => ref.read(settingsProvider.notifier).setRadarOverlay(!radar),
+        'forecast' => forecastOpen
+            ? ref.read(radarControllerProvider.notifier).closeForecast()
+            : ref.read(radarControllerProvider.notifier).openForecast(),
         'wind' => ref.read(settingsProvider.notifier).setWindArrow(!wind),
         _ => context.push('/maps'),
       },
@@ -1132,6 +1156,14 @@ class _MapLayersMenu extends ConsumerWidget {
           checked: radar,
           child: const Text('Rain radar'),
         ),
+        // DWD's 2-hour forecast, on the radar.
+        if (radar)
+          CheckedPopupMenuItem<String>(
+            key: const Key('radarForecastItem'),
+            value: 'forecast',
+            checked: forecastOpen,
+            child: const Text('Rain forecast (2 h)'),
+          ),
         CheckedPopupMenuItem<String>(
           key: const Key('windArrowToggleItem'),
           value: 'wind',

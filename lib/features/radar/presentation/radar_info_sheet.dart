@@ -44,7 +44,10 @@ class RadarInfoSheet extends ConsumerWidget {
     final precip = snow ? ref.watch(precipControllerProvider) : null;
     final theme = Theme.of(context);
     final frame = radar.shown;
-    final headline = frame != null
+    final headline = frame != null && frame.isForecast
+        ? 'Forecast for ${formatClock(frame.time)}, from the picture of '
+              '${formatClock(frame.issued!)}'
+        : frame != null
         ? 'Picture of ${formatClock(frame.time)}'
               '${radar.status == RadarStatus.offline ? ' (no connection now)' : ''}'
         : switch (radar.status) {
@@ -98,7 +101,10 @@ class RadarInfoSheet extends ConsumerWidget {
               'European radars\' picture (EUMETNET OPERA): every 15 minutes, '
               'about 12 minutes after. Only while Radl is open, and only the '
               'radar tiles of the area shown are downloaded (DWD\'s ~250 km, '
-              'OPERA\'s ~1000 km across); your position isn\'t sent.'
+              'OPERA\'s ~1000 km across); your position isn\'t sent. '
+              'DWD\'s forecast moves its newest picture on for 2 hours, '
+              'every 5 minutes (only where DWD\'s radars reach; up to ~3 MB '
+              'when played through in widespread rain).'
               '${snow ? ' Rain or snow comes from a weather model for the '
                         '~5 km grid cells where the radar sees precipitation: '
                         'only those cells\' centres are sent, every '
@@ -107,6 +113,22 @@ class RadarInfoSheet extends ConsumerWidget {
                                   'Open-Meteo now.)' : ''}' : ''}',
               style: theme.textTheme.bodySmall,
             ),
+            // Only DWD's picture has a forecast.
+            if ((radar.frame?.provider.forecastRange ?? Duration.zero) >
+                    Duration.zero &&
+                radar.forecastMinutes == null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const Key('radarShowForecast'),
+                  icon: const Icon(Icons.update),
+                  label: const Text('Show the forecast (2 hours)'),
+                  onPressed: () {
+                    ref.read(radarControllerProvider.notifier).openForecast();
+                    Navigator.of(context).maybePop();
+                  },
+                ),
+              ),
             const SizedBox(height: 4),
             ListTile(
               key: const Key('radarDwdLink'),

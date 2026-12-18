@@ -11,6 +11,10 @@ import '../../../core/radar/radar_frame.dart';
 import '../application/radar_providers.dart';
 import 'radar_info_sheet.dart';
 
+/// The colour of a forecast's time, on the credit line and the forecast
+/// bar: unlike the pictures' (white, amber when old), it isn't measured.
+const Color kRadarForecastColor = Color(0xFF80D8FF);
+
 /// The licence of both radar composites, DWD's and OPERA's (CC BY 4.0),
 /// which the credit links to.
 final Uri radarLicenceUri = Uri.parse(
@@ -79,7 +83,11 @@ class _RadarCreditState extends ConsumerState<RadarCredit> {
           '${local.hour.toString().padLeft(2, '0')}:'
           '${local.minute.toString().padLeft(2, '0')}';
       final age = now.difference(frame.time);
-      if (age > frame.provider.staleAfter) {
+      if (frame.isForecast) {
+        // Not "Radar": it isn't measured.
+        label = 'Forecast $hhmm';
+        color = kRadarForecastColor;
+      } else if (age > frame.provider.staleAfter) {
         label = 'Radar $hhmm (${age.inMinutes} min)';
         color = Colors.amberAccent;
       } else {

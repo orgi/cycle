@@ -82,6 +82,18 @@ void main() {
     expect(offline.header(time), throwsA(isA<RadarUnreachable>()));
   });
 
+  test('OPERA has no forecast: asking for one is refused, not a wrong picture',
+      () async {
+    final bytes = buildTestCog(sample: sample);
+    final source = OperaRadarSource(client: rangeServingClient({name: bytes}));
+    final image = (await source.header(time))!;
+    expect(
+      () => source.tile(time, image, const RadarTileKey(0, 1),
+          issued: time.subtract(const Duration(minutes: 15))),
+      throwsFormatException,
+    );
+  });
+
   test('a tile: only its bytes, decoded and packed', () async {
     final bytes = buildTestCog(sample: sample);
     final log = <String>[];

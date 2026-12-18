@@ -49,6 +49,10 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
   @visibleForTesting
   int get markCount => _picture?.marks.count ?? 0;
 
+  /// The time the picture shown shows (for the GUI test): its first layer's.
+  @visibleForTesting
+  DateTime? get pictureTime => _picture?.plan.primary?.time;
+
   /// The image being drawn, and the last plan dealt with — drawn, nothing to
   /// draw there, or waiting for its tiles (they arrive as a new frame).
   _Plan? _rendering;
@@ -63,10 +67,17 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    final primary = ref.watch(radarControllerProvider.select((s) => s.frame));
-    final fallback = ref.watch(
+    final observed = ref.watch(radarControllerProvider.select((s) => s.frame));
+    final beyond = ref.watch(
       radarControllerProvider.select((s) => s.fallback),
     );
+    // A forecast is drawn alone: only DWD's has one, and beside OPERA's
+    // picture of now it would mix two times.
+    final forecast = ref.watch(
+      radarControllerProvider.select((s) => s.forecast),
+    );
+    final primary = forecast ?? observed;
+    final fallback = forecast != null ? null : beyond;
     final snow = ref.watch(settingsProvider.select((s) => s.radarSnow));
     final precip = snow ? ref.watch(precipControllerProvider) : null;
     if (primary == null && fallback == null) {
@@ -155,8 +166,10 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
           anyLoaded = true;
         }
       }
-      // Wholly beyond DWD's grid: OPERA's picture is needed.
-      if (primaryOutside) {
+      final forecast = plan.primary?.isForecast ?? false;
+      // Wholly beyond DWD's grid: OPERA's picture is needed (not while a
+      // forecast is drawn: it's DWD's alone).
+      if (primaryOutside && !forecast) {
         controller.coverage(beyondPrimary: true, primaryDrawn: false);
       }
       if (layers.isEmpty) {
@@ -194,7 +207,7 @@ class _RadarOverlayState extends ConsumerState<RadarOverlay> {
         image.dispose();
         return;
       }
-      if (plan.primary != null && !primaryOutside) {
+      if (plan.primary != null && !primaryOutside && !forecast) {
         // Whether some of it is beyond DWD's coverage, and whether any of
         // it is DWD's (for the credit and the time shown).
         controller.coverage(

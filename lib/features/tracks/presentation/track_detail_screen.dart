@@ -21,6 +21,7 @@ import '../application/track_repair.dart';
 import 'widgets/ride_elevation_chart.dart';
 import 'widgets/ride_map.dart';
 import 'widgets/ride_power_card.dart';
+import 'widgets/stat_grid.dart';
 import 'widgets/ride_weather_card.dart';
 import 'widgets/track_segments.dart';
 
@@ -235,11 +236,18 @@ class _StatsTab extends StatelessWidget {
         ),
       );
     }
-    final avgPwr = _avg((p) => p.power);
+    // A power meter's: over the moving time like the estimate below (and
+    // the average speed), else over its readings.
+    final avgPwr =
+        meteredAvgWatts(
+          points.map((p) => (speedMps: p.speedMps, watts: p.power)),
+        ) ??
+        _avg((p) => p.power);
     if (avgPwr != null) {
       tiles.add(
         MetricTile(
-          label: 'Avg power',
+          key: const Key('rideAvgPowerTile'),
+          label: 'Avg power (meter)',
           value: avgPwr.round().toString(),
           unit: 'W',
         ),
@@ -252,7 +260,7 @@ class _StatsTab extends StatelessWidget {
       tiles.add(
         MetricTile(
           key: const Key('rideMaxPowerTile'),
-          label: 'Max power',
+          label: 'Max power (meter)',
           value: '$maxPwr',
           unit: 'W',
         ),
@@ -340,24 +348,7 @@ class _StatsTab extends StatelessWidget {
           },
         ),
         const SizedBox(height: 12),
-        for (var i = 0; i < tiles.length; i += 2) ...[
-          SizedBox(
-            height: 100,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: tiles[i]),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: i + 1 < tiles.length
-                      ? tiles[i + 1]
-                      : const SizedBox.shrink(),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-        ],
+        StatGrid(tiles: tiles),
         if (points.length >= 2)
           RidePowerCard(track: track, points: points),
         if (points.length >= 2)

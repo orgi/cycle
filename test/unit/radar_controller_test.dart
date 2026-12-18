@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -52,8 +53,10 @@ class FakeRadarSource implements RadarSource {
   }
 
   @override
-  Future<Uint8List> tile(DateTime time, RadarGrid image, RadarTileKey key) async {
-    calls.add('tile ${_hm(time)} ${key.level}/${key.index}');
+  Future<Uint8List> tile(DateTime time, RadarGrid image, RadarTileKey key,
+      {DateTime? issued}) async {
+    calls.add('tile ${_hm(time)} ${key.level}/${key.index}'
+        '${issued == null ? '' : ' from ${_hm(issued)}'}');
     if (offline) throw const RadarUnreachable('offline');
     return Uint8List(image.levels[key.level].tileWidth *
         image.levels[key.level].tileHeight);
@@ -378,6 +381,146 @@ void main() {
       await wait(tester, const Duration(minutes: 2));
       expect(state().status, RadarStatus.offline);
       expect(state().frames, isEmpty);
+    });
+  });
+
+  group("DWD's forecast", () {
+    // Munich at riding zoom on DWD's grid.
+    const area = RadarArea(
+        south: 48.13, west: 11.57, north: 48.15, east: 11.59, metersPerPixel: 2.4);
+    late int tile;
+
+    Future<void> open(WidgetTester tester) async {
+      await start(tester, dwd: true, published: [at(20, 40)]);
+      tile = state().frame!.tilesFor(area).tiles.single;
+      controller().request(area);
+      await settle(tester);
+      source.calls.clear();
+    }
+
+    testWidgets('a time ahead: made from the picture shown, its tiles named '
+        'with it', (tester) async {
+      await open(tester);
+      controller().openForecast();
+      await settle(tester);
+      expect(state().forecastMinutes, 0);
+      expect(state().forecast, isNull, reason: 'at 0 the picture itself');
+      expect(source.calls, isEmpty);
+
+      controller().showForecast(30);
+      await settle(tester);
+      final f = state().forecast!;
+      expect(f.time, at(21, 10));
+      expect(f.issued, at(20, 40));
+      expect(f.isForecast, isTrue);
+      expect(source.calls, ['tile 21:10 0/$tile from 20:40']);
+      expect(f.tiles.keys, [RadarTileKey(0, tile)]);
+      // The map and the credit show the forecast alone.
+      expect(state().drawn, [f]);
+      expect(state().shown, f);
+      // To 5-minute steps, at most 2 hours.
+      controller().showForecast(33);
+      expect(state().forecastMinutes, 35);
+      controller().showForecast(500);
+      expect(state().forecastMinutes, 120);
+      expect(state().forecast!.time, at(22, 40));
+    });
+
+    testWidgets('a newer picture makes the forecast anew from it',
+        (tester) async {
+      await open(tester);
+      controller().openForecast();
+      controller().showForecast(30);
+      await settle(tester);
+      source.calls.clear();
+      source.published.add(at(20, 45));
+      await wait(tester, const Duration(minutes: 7)); // 20:50, due 20:49
+      expect(state().frame!.time, at(20, 45));
+      expect(state().forecast!.time, at(21, 15));
+      expect(state().forecast!.issued, at(20, 45));
+      expect(source.calls,
+          containsAllInOrder(['newest', 'tile 21:15 0/$tile from 20:45']));
+      expect(state().forecast!.tiles, isNotEmpty);
+    });
+
+    testWidgets('played: every step loaded in order, each once',
+        (tester) async {
+      await open(tester);
+      controller().openForecast();
+      expect(controller().forecastReady(5), isFalse);
+      // Not awaited in the fake clock's zone: its futures finish as the
+      // test pumps.
+      unawaited(controller().preloadForecast());
+      await settle(tester);
+      expect(source.calls, [
+        for (var m = 5; m <= 120; m += 5)
+          'tile ${FakeRadarSource._hm(at(20, 40).add(Duration(minutes: m)))}'
+              ' 0/$tile from 20:40',
+      ]);
+      expect(controller().forecastReady(5), isTrue);
+      expect(controller().forecastReady(120), isTrue);
+      // Shown later: already there.
+      source.calls.clear();
+      controller().showForecast(60);
+      await settle(tester);
+      expect(source.calls, isEmpty);
+      expect(state().forecast!.tiles, isNotEmpty);
+    });
+
+    testWidgets('played from the middle: the steps after it first',
+        (tester) async {
+      await open(tester);
+      controller().openForecast();
+      controller().showForecast(110);
+      await settle(tester);
+      source.calls.clear();
+      unawaited(controller().preloadForecast());
+      await settle(tester);
+      expect(source.calls.take(3), [
+        'tile 22:35 0/$tile from 20:40',
+        'tile 22:40 0/$tile from 20:40',
+        'tile 20:45 0/$tile from 20:40',
+      ]);
+      expect(source.calls, hasLength(23), reason: '+110 was loaded already');
+    });
+
+    testWidgets('closed: the pictures again, the forecast forgotten',
+        (tester) async {
+      await open(tester);
+      controller().openForecast();
+      controller().showForecast(30);
+      await settle(tester);
+      controller().closeForecast();
+      await settle(tester);
+      expect(state().forecastMinutes, isNull);
+      expect(state().forecast, isNull);
+      expect(state().shown!.isForecast, isFalse);
+      source.calls.clear();
+      controller().request(area);
+      await settle(tester);
+      expect(source.calls, isEmpty);
+      // Opened again: loaded again.
+      controller().openForecast();
+      controller().showForecast(30);
+      await settle(tester);
+      expect(source.calls, ['tile 21:10 0/$tile from 20:40']);
+    });
+
+    testWidgets('without a DWD picture there is no forecast; switching the '
+        'radar off closes it', (tester) async {
+      await start(tester, dwd: true, beyond: [at(20, 30)]);
+      controller().openForecast();
+      controller().showForecast(30);
+      await settle(tester);
+      expect(state().forecastMinutes, 30);
+      expect(state().forecast, isNull);
+      expect(state().shown!.provider, RadarProvider.opera);
+
+      await container.read(settingsProvider.notifier).setRadarOverlay(false);
+      await settle(tester);
+      await container.read(settingsProvider.notifier).setRadarOverlay(true);
+      await settle(tester);
+      expect(state().forecastMinutes, isNull);
     });
   });
 }

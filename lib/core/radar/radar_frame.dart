@@ -38,6 +38,7 @@ enum RadarProvider {
     staleAfter: Duration(minutes: 20),
     snowAsRain: false,
     maxTiles: 6,
+    forecastRange: Duration(hours: 2),
   ),
 
   /// EUMETNET's European composite (OPERA "RATE", 2 km, every 15 minutes,
@@ -63,6 +64,7 @@ enum RadarProvider {
     required this.staleAfter,
     required this.snowAsRain,
     required this.maxTiles,
+    this.forecastRange = Duration.zero,
   });
 
   /// Who the credit names (© …).
@@ -92,6 +94,10 @@ enum RadarProvider {
   /// At most this many tiles for one picture (else a coarser level):
   /// DWD's are 256 pixels (~280 km at 1 km), OPERA's 512 (1024 km at 2 km).
   final int maxTiles;
+
+  /// How far ahead it forecasts, a picture every [interval] (DWD's nowcast:
+  /// 2 hours from each analysis; OPERA none).
+  final Duration forecastRange;
 }
 
 /// One radar picture with the tiles loaded so far, packed as in
@@ -102,14 +108,22 @@ class RadarFrame {
     required this.time,
     required this.image,
     this.provider = RadarProvider.opera,
+    this.issued,
     Map<RadarTileKey, Uint8List> tiles = const {},
   }) : tiles = Map.unmodifiable(tiles);
 
-  /// The observation time (UTC).
+  /// The time it shows (UTC): when it was observed, or for a forecast the
+  /// time it's forecast for.
   final DateTime time;
   final RadarGrid image;
   final RadarProvider provider;
+
+  /// For a forecast, the observed picture (its time) it was made from; null
+  /// for an observed picture.
+  final DateTime? issued;
   final Map<RadarTileKey, Uint8List> tiles;
+
+  bool get isForecast => issued != null;
 
   /// The level and tiles to load for [area] ([radarTilesFor]).
   ({int level, List<int> tiles}) tilesFor(RadarArea area) =>
@@ -119,6 +133,7 @@ class RadarFrame {
     time: time,
     image: image,
     provider: provider,
+    issued: issued,
     tiles: {...tiles, ...more},
   );
 }

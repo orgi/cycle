@@ -259,6 +259,8 @@ void main() {
         expect(s, contains('subset=Lat(${b.south},${b.north})'));
         expect(s, contains('subset=Long(${b.west},${b.east})'));
         expect(s, contains('subset=time("2026-12-14T21:00:00.000Z")'));
+      // An observed picture is its own analysis.
+      expect(s, contains('subset=REFERENCE_TIME("2026-12-14T21:00:00.000Z")'));
         expect(s, contains('geotiff:compression=Deflate'));
         expect(s, isNot(contains('scaleSize')));
         final coarse = Uri.decodeComponent(

@@ -31,9 +31,15 @@ abstract class RadarSource {
     DateTime? after,
   });
 
-  /// One tile of the frame of [time], packed (`radarLevelsOf`). Throws
-  /// [RadarUnreachable] or [FormatException].
-  Future<Uint8List> tile(DateTime time, RadarGrid grid, RadarTileKey key);
+  /// One tile of the frame of [time], packed (`radarLevelsOf`) — for a
+  /// forecast ([RadarProvider.forecastRange]), the one made from the
+  /// picture of [issued]. Throws [RadarUnreachable] or [FormatException].
+  Future<Uint8List> tile(
+    DateTime time,
+    RadarGrid grid,
+    RadarTileKey key, {
+    DateTime? issued,
+  });
 }
 
 /// OPERA, EUMETNET's European radar composite: its surface rain rate
@@ -125,8 +131,13 @@ class OperaRadarSource implements RadarSource {
 
   @override
   Future<Uint8List> tile(
-      DateTime time, RadarGrid grid, RadarTileKey key) async {
+    DateTime time,
+    RadarGrid grid,
+    RadarTileKey key, {
+    DateTime? issued,
+  }) async {
     if (grid is! CloudGeoTiff) throw const FormatException('Not an OPERA grid');
+    if (issued != null) throw const FormatException('OPERA has no forecast');
     final image = grid;
     final level = image.levels[key.level];
     final offset = level.tileOffsets[key.index];

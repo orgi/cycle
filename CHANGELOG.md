@@ -8,6 +8,26 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-18
+
+### Added
+- Rain forecast for the next 2 hours, on the radar: layers menu → "Rain forecast (2 h)"
+  (or "Show the forecast" in the radar's sheet). A bar over the bottom tiles goes from
+  the radar picture to 2 hours ahead in 5-minute steps; drag it, or play it. It's DWD's
+  own nowcast, made from the picture shown, so it reaches only as far as DWD's radars.
+  The credit line shows "Forecast 15:40" in light blue while it's on. It closes when a
+  ride starts.
+
+### Changed
+- A ride's estimated power is shown as tiles like its other stats (average, best 1, 5
+  and 20 minutes, work, food energy) instead of sentences. Work in kJ and food energy in
+  kcal come out almost the same number, and that's correct: muscles turn only about a
+  quarter of the food energy into work, and 1 kcal is 4.184 kJ. The card now says so.
+- A power meter's tiles are called "Avg power (meter)" and "Max power (meter)", and the
+  meter's average is over the moving time, like the estimate and the average speed
+  (stops no longer pull it down). The meter's sentence in the estimate's card is gone; it
+  repeated those tiles with a different average.
+
 ## [0.32.0] - 2026-12-15
 
 ### Changed
@@ -1148,7 +1168,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.32.0...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.33.0...HEAD
+[0.33.0]: https://github.com/orgi/cycle/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/orgi/cycle/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/orgi/cycle/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/orgi/cycle/compare/v0.29.1...v0.30.0

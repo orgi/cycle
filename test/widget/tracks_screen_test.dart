@@ -167,13 +167,16 @@ void main() {
     addTearDown(db.close);
     final start = DateTime.utc(2026, 6, 1, 8);
     final id = await db.createTrack(start, name: 'Sprint');
-    for (final (i, w) in [150, 420, 200].indexed) {
+    // Then stopped, the meter reading 0: not in the average (over the
+    // moving time, like the estimate's and the average speed).
+    for (final (i, (w, v)) in [(150, 7.0), (420, 7.0), (200, 7.0), (0, 0.0)]
+        .indexed) {
       await db.addPoint(TrackPointsCompanion.insert(
           trackId: id,
           time: start.add(Duration(seconds: i)),
           latitude: 43.0,
           longitude: 7.0 + i * 0.0001,
-          speedMps: const Value(7),
+          speedMps: Value(v),
           power: Value(w)));
     }
     await db.finalizeTrack(id,
@@ -183,10 +186,14 @@ void main() {
         avgSpeedMps: 7,
         maxSpeedMps: 7);
     await pumpDetail(tester, db, id);
-    expect(find.text('AVG POWER'), findsOneWidget); // the tiles' capitals
-    expect(find.text('257'), findsOneWidget); // (150 + 420 + 200) / 3
+    // The meter's, named so beside the estimate's tiles further down.
+    final avg = find.byKey(const Key('rideAvgPowerTile'));
+    expect(find.descendant(of: avg, matching: find.text('AVG POWER (METER)')),
+        findsOneWidget); // the tiles' capitals
+    expect(find.descendant(of: avg, matching: find.text('257')),
+        findsOneWidget); // (150 + 420 + 200) / 3, the stop left out
     final max = find.byKey(const Key('rideMaxPowerTile'));
-    expect(find.descendant(of: max, matching: find.text('MAX POWER')),
+    expect(find.descendant(of: max, matching: find.text('MAX POWER (METER)')),
         findsOneWidget);
     expect(find.descendant(of: max, matching: find.text('420')),
         findsOneWidget);

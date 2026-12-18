@@ -16,7 +16,9 @@ import 'package:cycle/core/weather/hourly_forecast.dart';
 import 'package:cycle/core/weather/ride_weather.dart';
 import 'package:cycle/features/settings/application/bike_profile_providers.dart';
 import 'package:cycle/features/settings/application/settings_providers.dart';
+import 'package:cycle/features/dashboard/presentation/widgets/metric_tile.dart';
 import 'package:cycle/features/tracks/presentation/widgets/ride_power_card.dart';
+import 'package:cycle/features/tracks/presentation/widgets/stat_grid.dart';
 import 'package:cycle/features/weather/application/ride_weather_providers.dart';
 import 'package:cycle/features/wheels/application/wheel_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -119,6 +121,10 @@ void main() {
 
   String text(WidgetTester tester, String key) =>
       tester.widget<Text>(find.byKey(Key(key))).data!;
+  // A tile's value, like the Stats tab's other numbers.
+  String tile(WidgetTester tester, String key) =>
+      tester.widget<MetricTile>(find.byKey(Key(key))).value;
+  String w5(double w) => '${(w / 5).round() * 5}';
 
   double flat(double mass, BikeKind kind,
           {double headwind = 0, BikeTyre? tyre}) =>
@@ -136,32 +142,43 @@ void main() {
     final points = ride([10000]);
     await pump(tester, points);
     final w = flat(84, BikeKind.road);
-    expect(text(tester, 'ridePowerAverage'),
-        '~${(w / 5).round() * 5} W on average while moving');
-    final work = RegExp(r'^(\d+) kJ of work — about (\d+) kcal burnt$')
-        .firstMatch(text(tester, 'ridePowerWork'))!;
-    final kj = int.parse(work[1]!), kcal = int.parse(work[2]!);
+    expect(tile(tester, 'ridePowerAverage'), w5(w));
+    final kj = int.parse(tile(tester, 'ridePowerWork'));
+    final kcal = int.parse(tile(tester, 'ridePowerKcal'));
     expect(kj, closeTo(w * 1440 / 1000, 2)); // 24 min at ~91 W
-    expect(kcal, closeTo(kj, 1));
+    // The same number, rightly — and the card says why.
+    expect(kcal, closeTo(kj / 0.24 / 4.184, 1));
+    expect(text(tester, 'ridePowerKcalNote'), contains('a quarter'));
+    expect(text(tester, 'ridePowerKcalNote'), contains('4.184 kJ'));
+    // Tiles like the Stats tab's others: same widget, same height.
+    for (final key in ['ridePowerAverage', 'ridePowerWork', 'ridePowerKcal']) {
+      expect(tester.getSize(find.byKey(Key(key))).height, StatGrid.rowHeight);
+    }
+    expect(
+        tester.widget<MetricTile>(find.byKey(const Key('ridePowerKcal'))).unit,
+        'kcal burnt');
     expect(text(tester, 'ridePowerInto'), startsWith('Into: air 7'));
     expect(text(tester, 'ridePowerInto'), isNot(contains('climbing')));
     expect(
         text(tester, 'ridePowerMade'),
         startsWith('You 75 kg + bike 9 kg, road bike · gradient from the GPS '
             'heights · no wind (no weather for this ride).'));
-    expect(find.byKey(const Key('ridePowerMetered')), findsNothing);
     // 24 minutes of the same: every best effort is it.
-    final r = '~${(w / 5).round() * 5} W';
-    expect(text(tester, 'ridePowerBest'),
-        'Best: 1 min $r · 5 min $r · 20 min $r');
+    for (final s in [60, 300, 1200]) {
+      expect(tile(tester, 'ridePowerBest_$s'), w5(w), reason: '$s s');
+    }
+    expect(
+        tester.widget<MetricTile>(find.byKey(const Key('ridePowerBest_300'))).label,
+        'Best 5 min');
   });
 
   testWidgets('a short ride: only the best efforts that fit', (tester) async {
     await pump(tester, ride([2000])); // under 5 minutes
-    expect(text(tester, 'ridePowerBest'), startsWith('Best: 1 min ~'));
-    expect(text(tester, 'ridePowerBest'), isNot(contains('5 min')));
+    expect(find.byKey(const Key('ridePowerBest_60')), findsOneWidget);
+    expect(find.byKey(const Key('ridePowerBest_300')), findsNothing);
     await pump(tester, ride([300])); // 43 s
-    expect(find.byKey(const Key('ridePowerBest')), findsNothing);
+    expect(find.byKey(const Key('ridePowerBest_60')), findsNothing);
+    expect(find.byKey(const Key('ridePowerAverage')), findsOneWidget);
   });
 
   testWidgets('with the ride\'s wind: out into an easterly and back with it '
@@ -173,8 +190,7 @@ void main() {
         (flat(84, BikeKind.road, headwind: w) +
                 flat(84, BikeKind.road, headwind: -w)) /
             2;
-    expect(text(tester, 'ridePowerAverage'),
-        '~${(want / 5).round() * 5} W on average while moving');
+    expect(tile(tester, 'ridePowerAverage'), w5(want));
     expect(text(tester, 'ridePowerMade'), contains('the ride\'s wind'));
   });
 
@@ -186,8 +202,7 @@ void main() {
             kind: BikeKind.gravel, weightKg: 10, tyre: BikeTyre.studded));
     final w = flat(85, BikeKind.gravel, tyre: BikeTyre.studded);
     expect(w, greaterThan(flat(85, BikeKind.gravel) + 30));
-    expect(text(tester, 'ridePowerAverage'),
-        '~${(w / 5).round() * 5} W on average while moving');
+    expect(tile(tester, 'ridePowerAverage'), w5(w));
     expect(text(tester, 'ridePowerMade'),
         startsWith('You 75 kg + bike 10 kg, gravel bike, spiked tyres · '));
   });
@@ -219,8 +234,7 @@ void main() {
     await pump(tester, points,
         bike: gravel, wheels: log(DateTime.utc(2026, 12, 13)));
     final spiked = flat(86, BikeKind.gravel, tyre: BikeTyre.studded);
-    expect(text(tester, 'ridePowerAverage'),
-        '~${(spiked / 5).round() * 5} W on average while moving');
+    expect(tile(tester, 'ridePowerAverage'), w5(spiked));
     expect(text(tester, 'ridePowerMade'),
         startsWith('You 75 kg + bike 11 kg, gravel bike, Winter (spiked '
             'tyres) · '));
@@ -229,8 +243,7 @@ void main() {
     await pump(tester, points,
         bike: gravel, wheels: log(DateTime.utc(2026, 12, 12, 8, 40)));
     final plain = flat(85, BikeKind.gravel);
-    expect(text(tester, 'ridePowerAverage'),
-        '~${(plain / 5).round() * 5} W on average while moving');
+    expect(tile(tester, 'ridePowerAverage'), w5(plain));
     expect(text(tester, 'ridePowerMade'),
         startsWith('You 75 kg + bike 10 kg, gravel bike, Summer (typical '
             'tyres) · '));
@@ -245,14 +258,12 @@ void main() {
         startsWith('You 165 lb + bike 37 lb (typical), city / upright'));
   });
 
-  testWidgets('a power meter\'s average and maximum beside the estimate',
-      (tester) async {
-    final points = ride([2000], power: 180); // 289 points
-    points[100] = points[100].copyWith(power: const Value(450));
+  testWidgets('with a power meter: the estimate still, the meter\'s own '
+      'numbers only in the grid above', (tester) async {
+    final points = ride([2000], power: 180);
     await pump(tester, points);
-    // 180 + 270 / 289 = 180.9
-    expect(text(tester, 'ridePowerMetered'),
-        'Your power meter: 181 W on average, max 450 W');
+    expect(find.byKey(const Key('ridePowerAverage')), findsOneWidget);
+    expect(find.textContaining('power meter'), findsNothing);
   });
 
   testWidgets('a car ride: says so instead of thousands of watts',
