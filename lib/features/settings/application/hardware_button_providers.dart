@@ -7,7 +7,7 @@ import '../../../core/services/hardware_button_service.dart';
 import '../../../core/services/haptics_service.dart';
 import '../../dashboard/application/ride_providers.dart';
 import '../../sensors/application/sensor_providers.dart';
-import 'bike_profile_providers.dart';
+import '../../wheels/application/wheel_providers.dart';
 import 'settings_providers.dart';
 
 /// Physical-button source. Overridable in tests.
@@ -162,7 +162,8 @@ class HardwareButtonController extends Notifier<bool> {
 /// (the home screen also has one) is paused while another screen covers it,
 /// so a bike switched in Settings would only reach the sensor back on the map.
 final sensorSettingsSyncProvider = Provider<void>((ref) {
+  // The wheel set on the bike, if it has its own size.
   final circumference = ref.watch(
-      activeBikeSettingsProvider.select((s) => s.wheelCircumferenceMeters));
+      activeBikeSetupProvider.select((s) => s.wheelCircumferenceMeters));
   ref.read(sensorServiceProvider).setWheelCircumference(circumference);
 });

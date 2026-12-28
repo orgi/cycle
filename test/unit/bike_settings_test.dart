@@ -1,3 +1,5 @@
+import 'package:cycle/core/models/bike_kind.dart';
+import 'package:cycle/core/models/bike_tyre.dart';
 import 'package:cycle/core/models/bike_profile.dart';
 import 'package:cycle/core/models/bike_settings.dart';
 import 'package:cycle/core/services/bike_profiles/bike_profiles_state.dart';
@@ -31,6 +33,61 @@ void main() {
 
     test('JSON round-trips', () {
       expect(BikeSettings.fromJson(custom.toJson()), custom);
+    });
+
+    test('kind and weight for the power estimate: the middle kind and its '
+        'typical weight until set; round trip; only written once set', () {
+      const d = BikeSettings();
+      expect(d.kind, BikeKind.fallback);
+      expect(d.weightKg, isNull);
+      expect(d.effectiveWeightKg, BikeKind.fallback.weightKg);
+      expect(d.toJson().containsKey('kind'), isFalse);
+      expect(d.toJson().containsKey('weight_kg'), isFalse);
+
+      final road = d.copyWith(kind: BikeKind.road);
+      expect(road.effectiveWeightKg, BikeKind.road.weightKg);
+      final weighed = road.copyWith(weightKg: 8.2);
+      expect(weighed.effectiveWeightKg, 8.2);
+      expect(BikeSettings.fromJson(weighed.toJson()), weighed);
+      expect(weighed.copyWith(clearWeight: true).weightKg, isNull);
+      expect(weighed, isNot(road));
+
+      // An unknown kind (a newer app's) or a silly weight: the defaults.
+      expect(
+          BikeSettings.fromJson(const {'kind': 'tandem', 'weight_kg': 900}),
+          const BikeSettings());
+    });
+
+    test('tyres: the kind\'s rolling resistance until set, then the '
+        'tyre\'s; round trip; only written once set', () {
+      const gravel = BikeSettings(kind: BikeKind.gravel);
+      expect(gravel.tyre, isNull);
+      expect(gravel.crr, BikeKind.gravel.crr);
+      expect(gravel.cdaM2, BikeKind.gravel.cdaM2);
+      expect(gravel.toJson().containsKey('tyre'), isFalse);
+
+      final spiked = gravel.copyWith(tyre: BikeTyre.studded);
+      expect(spiked.crr, BikeTyre.studded.crr);
+      expect(spiked.cdaM2, BikeKind.gravel.cdaM2, reason: 'tyres, not the air');
+      expect(spiked.toJson()['tyre'], 'studded');
+      expect(BikeSettings.fromJson(spiked.toJson()), spiked);
+      expect(spiked, isNot(gravel));
+      // Another kind keeps the tyres; "typical" drops them.
+      expect(spiked.copyWith(kind: BikeKind.trekking).tyre, BikeTyre.studded);
+      expect(spiked.copyWith(clearTyre: true), gravel);
+      // An unknown tyre (a newer app's): the kind's.
+      expect(BikeSettings.fromJson(const {'tyre': 'tubular'}).tyre, isNull);
+    });
+
+    test('a bike stored as "Gravel / trekking" (before 0.30) reads as '
+        'gravel', () {
+      // That kind was the fallback, so it was never written.
+      expect(BikeSettings.fromJson(const {'weight_kg': 10}).kind,
+          BikeKind.gravel);
+      expect(BikeSettings.fromJson(const {'kind': 'gravel'}).kind,
+          BikeKind.gravel);
+      expect(BikeSettings.fromJson(const {'kind': 'trekking'}).kind,
+          BikeKind.trekking);
     });
 
     test('missing or garbage fields fall back to the defaults', () {

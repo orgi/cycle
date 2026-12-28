@@ -102,6 +102,74 @@ void main() {
       expect(flat.climbRemainingMeters(0), 0);
     });
 
+    test('the gradient: from the route\'s heights, around a point', () {
+      final p = hilly.points;
+      final leg = p[1].distanceFromStartMeters; // ~111 m
+      // Inside the first climb: 50 m up every leg.
+      expect(hilly.gradeAt(leg / 2), closeTo(50 / leg * 100, 1e-9));
+      // Down from the top: 20 m every leg.
+      expect(hilly.gradeAt(p[3].distanceFromStartMeters),
+          closeTo(-20 / leg * 100, 1e-9));
+      // At the top it's the mean over the window: half up, half down.
+      expect(hilly.gradeAt(p[2].distanceFromStartMeters),
+          closeTo((50 - 20) / 2 / leg * 100, 1e-9));
+      // A shorter window sees only the climb before it.
+      expect(hilly.gradeAt(p[2].distanceFromStartMeters - 30, windowMeters: 40),
+          closeTo(50 / leg * 100, 1e-9));
+      // At the ends the window is cut short, not padded with flat.
+      expect(hilly.gradeAt(0), closeTo(50 / leg * 100, 1e-9));
+      expect(hilly.gradeAt(hilly.totalMeters), closeTo(30 / leg * 100, 1e-9));
+    });
+
+    test('the gradient the rider meets: turned round riding against the route',
+        () {
+      final leg = hilly.points[1].distanceFromStartMeters;
+      final up = 50 / leg * 100;
+      double? meets(double? heading) =>
+          hilly.gradeForRider(leg / 2, segmentIndex: 0, headingDegrees: heading);
+      expect(meets(null), closeTo(up, 1e-9)); // no direction yet: the route's
+      expect(meets(0), closeTo(up, 1e-9)); // north, as the route runs
+      expect(meets(350), closeTo(up, 1e-9));
+      expect(meets(80), closeTo(up, 1e-9)); // across: still the route's way
+      expect(meets(180), closeTo(-up, 1e-9)); // south: it runs down there
+      expect(meets(100), closeTo(-up, 1e-9));
+      expect(meets(265), closeTo(-up, 1e-9));
+    });
+
+    test('an out-and-back: on the way back, matched to the way out, the '
+        'road falls', () {
+      // 300 m north climbing 30 m, then back south on the same road.
+      final route = FollowRoute.fromGpxPoints('O', [
+        for (var i = 0; i <= 3; i++)
+          (lat: 47 + i * 0.0009, lon: 11.0, ele: 500.0 + i * 10, time: null),
+        for (var i = 2; i >= 0; i--)
+          (lat: 47 + i * 0.0009, lon: 11.0, ele: 500.0 + i * 10, time: null),
+      ]);
+      final leg = route.points[1].distanceFromStartMeters;
+      // The navigator matches the first of two equally near segments: the way
+      // out (segment 1), whichever way the rider goes.
+      final out = route.points[1].distanceFromStartMeters + leg / 2;
+      expect(route.gradeForRider(out, segmentIndex: 1, headingDegrees: 0),
+          closeTo(10 / leg * 100, 1e-9));
+      expect(route.gradeForRider(out, segmentIndex: 1, headingDegrees: 180),
+          closeTo(-10 / leg * 100, 1e-9));
+      // Matched to the way back (segment 4) it's the same: down going south.
+      final back = route.points[4].distanceFromStartMeters + leg / 2;
+      expect(route.gradeForRider(back, segmentIndex: 4, headingDegrees: 180),
+          closeTo(-10 / leg * 100, 1e-9));
+      expect(route.gradeForRider(back, segmentIndex: 4, headingDegrees: 0),
+          closeTo(10 / leg * 100, 1e-9));
+    });
+
+    test('no gradient without heights, or on a route too short', () {
+      expect(route([null, null, null]).gradeAt(50), isNull);
+      final short = FollowRoute.fromGpxPoints('S', const [
+        (lat: 47.0, lon: 11.0, ele: 500.0, time: null),
+        (lat: 47.0001, lon: 11.0, ele: 501.0, time: null),
+      ]);
+      expect(short.gradeAt(5), isNull);
+    });
+
     test('heights don\'t change the route\'s identity', () {
       expect(route([500, 550, 600]).fingerprint,
           route([null, null, null]).fingerprint);

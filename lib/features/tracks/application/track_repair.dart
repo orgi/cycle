@@ -46,6 +46,7 @@ RideMetrics computeStatsFromPoints(
   return m.copyWith(
     elevationMeters: e.elevationMeters,
     climbMeters: e.climbMeters,
+    gradePercent: e.gradePercent,
     elevationProfile: e.profile,
   );
 }

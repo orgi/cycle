@@ -48,6 +48,10 @@ exec docker run --rm \
       sleep 2
     done
     adb shell input keyevent 82 >/dev/null 2>&1 || true
+    # The container is thrown away after each run, so Flutter would download
+    # its Linux desktop files every time (and the download can stall): the
+    # tests run on the emulator and never need them.
+    flutter config --no-enable-linux-desktop >/dev/null
     echo ">> running: flutter test ${TARGET}"
     flutter test "${TARGET}"
   '

@@ -95,6 +95,16 @@ When installing the app using adb, NEVER uninstall the existing app to avoid dat
     (~hundreds of m) at a time while the marker/track followed correctly. The patch
     re-stamps every emitted tileset to `mapModel.lastPosition` (cheap re-projection of
     already-loaded tiles) so the map pans smoothly. Drop the override if fixed upstream.
+    Later patches (all in `PATCH.md`): no map rotation, scale-aware tile coverage, one bad
+    marker can't abort a batch, an interrupted pinch, `material_ui` imports, and (0.29.1)
+    **no "No data available" tiles** — a tile outside the installed map's data is an empty
+    picture, not mapsforge's grey frame with red text, and is *emitted*: upstream only
+    emitted after a tile with data, so a view wholly outside the map kept the previous
+    place's tile set, drawn around the dot (`test/unit/map_outside_tiles_test.dart`). The
+    vendored files have **CRLF** line endings — keep them (an edit through Python's text
+    mode turned a 19-line patch into a 563-line diff). The map GUI test logs ~300
+    pre-existing "Image is already disposed" tile-paint errors (caught in `TilePainter`,
+    same before patch 7) while following a GPX route.
 * **GPS: native continuous `LocationManager` on Android (NOT geolocator).** Android uses
   ONE held-open `LocationManager.requestLocationUpdates(GPS_PROVIDER, 1000ms, 0f)` in
   `MainActivity.kt`, streamed to Dart over the `cycle/location` EventChannel and consumed by
@@ -462,7 +472,13 @@ When installing the app using adb, NEVER uninstall the existing app to avoid dat
   * **Bike profiles** sync name/colour/deletion (`ProfilesDoc`, per-profile clock) and the
     per-bike settings (own part, `settingsClock`) but not `sensorIds` (sensor ids differ per phone — see sensor sync above) or the active profile. A
     fresh install's untouched "Bike 1" is dropped on its first sync if the server already has
-    profiles and no local ride uses it.
+    profiles and no local ride uses it. **A settings tie (same clock) goes to the longer JSON
+    first** (`ProfilesDoc._settingsKey`, 0.30.0): an older app parses the settings, drops
+    keys it doesn't know (a bike's `tyre`, newer home tiles) and writes them back under the
+    same clock — by content alone that shorter copy won (`}` sorts after `,`), so one phone
+    not yet updated erased the field on every phone. A real edit always has a newer clock.
+    A new `BikeSettings` field is therefore safe against older phones; it only reaches them
+    once they update.
   * **Saved routes** (`lib/core/sync/route_sync.dart`, `SyncService._syncRoutes`, run *after*
     the rides so a route problem never holds them up): `routes/index/<deviceId>.json` per
     device (a `RoutesIndex`:
@@ -482,6 +498,9 @@ When installing the app using adb, NEVER uninstall the existing app to avoid dat
     Loaded/saved through `SyncService.loadChains/saveChains`; `ChainLogController.replaceFromSync`
     **merges** the result over the current log (an edit made during the round survives).
     A chain's `bikeId` is read through the bikes' aliases like a ride's. See "Chains" below.
+  * **Wheel sets** (0.31.0) the same way: `ProfilesDoc.wheels` (a `WheelLog`, key `wheels`,
+    only when non-empty), `SyncService.loadWheels/saveWheels`,
+    `WheelLogController.replaceFromSync` merges. See "Wheel sets" below.
   * Tests: `test/support/fake_webdav_server.dart` (real sockets, ETag/If-Match) drives
     multi-phone convergence (`sync_service_test.dart`), widget tests and the emulator GUI test
     (`integration_test/sync_test.dart`). Widget tests must set `HttpOverrides.global = null` —
@@ -520,6 +539,16 @@ When installing the app using adb, NEVER uninstall the existing app to avoid dat
   transition — a single global flag meant `RecordingController.stop()` released the screen
   out from under a running region download (screen sleeps → OS suspends the app → download
   drops, resuming from its `.part` file only on retry).
+* **Rain radar** (0.18.0; DWD first since 0.32.0): **DWD**'s radar composite RV from its
+  map server `maps.dwd.de` where it reaches, EUMETNET's **OPERA** European composite beyond
+  it (both CC BY 4.0, no account, no key), not RainViewer — see the milestone entry for why
+  and how.
+* **Weather (TEMP tile 0.19.0, radar snow 0.20.0, along the route 0.21.0, per ride 0.27.0):** **Open-Meteo**'s forecast API (no key, data CC BY 4.0,
+  in Germany DWD's ICON-D2) — for a ride older than 60 days its **Historical Forecast API**
+  (`historical-forecast-api.open-meteo.com`, the same models' archived hours, 2021 → the last
+  few hours). Its free tier is **non-commercial only** ("apps that do not
+  have subscriptions or advertising"; donations allowed) — it fits the store decision below
+  and must be revisited together with it (paid plan, or DWD data via Bright Sky).
 
 Code is organised under `lib/` as `core/` (services, models, metrics, utils) and
 `features/<feature>/` split into `presentation/` · `application/` (Riverpod) · `domain/`.
@@ -556,6 +585,12 @@ This machine has no local Flutter/Android SDK; the toolchain runs in a container
   `dev.khcrysalis.PlumeImpactor`); full steps in `docs/ios-sideload.md`. Free signing expires
   after **7 days**: re-install the same `.ipa` over the top (data is kept, the same rule as
   `adb install -r`) and never tell the user to delete the app. Test iPhone: **iPhone 12 mini**.
+  **Apple's login needs a patched signer** (since 2026-12, stock Impactor 2.7.3 gets 503 /
+  -20970 / -22406 even with the right password): `tool/plumesign/build.sh` builds it into
+  `.cache/plumesign-patched/` (why and what: its header), `tool/plumesign/run.sh account login
+  -u <Apple ID>` logs in (the user, in a real terminal), and `tool/install` signs with it when
+  it's there — the login only works with the copy that made it. A made-up account only tests
+  the first login step. Drop it once a newer Impactor logs in by itself.
   The `test` job (analyze + tests) gates the `ios`/`android` jobs, so a lint failure silently
   means no iOS build; `third_party/**` is excluded from analysis for that reason.
   **CI's Flutter is pinned** (`flutter-version` in all three jobs, **3.50.2** since 0.17.2;
@@ -601,7 +636,17 @@ Digital Services Act, and the stores then show their address and phone to EU use
 app with no in-app monetisation can be listed as a non-trader. So: **don't add IAP/tips, ads, or a
 donation link/button inside the app** (Apple only allows external donation links for
 registered nonprofits; mentioning one in the store listing is risky too). Revisit only
-together with an address service (ladungsfähige Anschrift).
+together with an address service (ladungsfähige Anschrift) — and with the weather: Open-Meteo's
+free API (TEMP tile) is for non-commercial apps only.
+**Donations and feedback (decided 2026-12-14): both on the GitHub page, only the feedback
+linked from the app.** Donations: **GitHub Sponsors** (`.github/FUNDING.yml` → the repo's
+"Sponsor" button, shown once Sponsors approves the profile and *Sponsorships* is ticked in the
+repo settings; README "Supporting Radl"). Feedback: the **issues page** with three issue forms
+— Problem (`bug`), Idea (`enhancement`), Question (`question`), blank issues off
+(`.github/ISSUE_TEMPLATE/`); both stores' support URL. The app's Settings → About has
+"Questions, ideas, problems" (issues) and "Source code" (repo), URLs in
+`lib/core/project_links.dart` — **never a sponsor/donate link there** (a widget test checks
+About for one). GitHub reads FUNDING.yml and the forms from `main` only.
 **OSM attribution (ODbL):** every map view shows `OsmAttribution` ("© OpenStreetMap
 contributors", taps open openstreetmap.org/copyright via the `cycle/oauth` `openUrl` channel)
 — home map **below** the bottom stats (`osmCreditLayout`): on iOS centred in the see-through
@@ -611,9 +656,17 @@ treated both as free space and hid the credit behind the A33's button bar); `Rid
 bottom-left — plus a credit tile in About. A new
 map view must show it too.
 Store-readiness work so far: Komoot upload removed (unofficial API), iOS volume keys removed
-(guideline 2.5.9), Elements map themes replaced by mapsforge's LGPL ones (licence). Still open
-(see the store-launch plan): open-source licences screen, OpenAndroMaps permission for in-app downloads, a store build
-without `MANAGE_EXTERNAL_STORAGE`, privacy policy.
+(guideline 2.5.9), Elements map themes replaced by mapsforge's LGPL ones (licence). **The
+plan, with every step still open and who does it, is `docs/store-launch.md`** — tick items
+off there as they land. Still open: open-source licences screen, OpenAndroMaps permission for in-app downloads, a store build
+without `MANAGE_EXTERNAL_STORAGE`, privacy policy (it must name what leaves the phone: the radar's
+tiles — DWD's ~250 km ones from maps.dwd.de (its newest time asked at a fixed point in the middle of
+Germany), EUMETNET's 1024 km ones beyond DWD's coverage — the TEMP/WIND tiles' and the dot's wind arrow's ~2 km position + height to Open-Meteo, the radar
+snow's grid-cell centres (≥ 0.05°, where the radar or its forecast shows rain in the area shown) to Open-Meteo, the
+followed route's points every 5 km (~2 km grid) with their heights to Open-Meteo for the WEATHER tile,
+and with "Weather for rides" on every ride's places every 10 km (~2 km grid) with heights and its
+hours — past rides too — to Open-Meteo; the motion sensors' readings stay on the phone, only a
+ride's per-point forward force goes with the ride to the rider's own sync server).
 **Licence: GPL-3.0-or-later** (`LICENSE` is the verbatim FSF text, so GitHub detects it; keep
 it that way) **plus one GPL §7 additional permission in `NOTICE.md`**: app-store
 distribution (the App Store's terms add restrictions the GPL forbids; allowed as long as the
@@ -892,7 +945,8 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     source for both — `RideMap` draws its `runs`, the profile paints its `bands` as a
     hard-edged gradient over distance (`LineChartGradientArea.wholeChart` for the line, so
     stops are metres / chart width; the area's gradient spans first…last height). Change the
-    colouring there, not in one view. The selection dot is white/black on both. A map tap
+    colouring there, not in one view (the home screen's RIDE profile uses
+    `profileSpeedBands`, beside it, since 0.23.0). The selection dot is white/black on both. A map tap
     (`model.tapStream`) selects the nearest track point within 30 px (`meterPerPixel` of the
     tap's projection), beside the track clears. On the map the selection is the in-place
     `LivePositionMarker` (moved every frame while dragging; a removed/re-added marker goes
@@ -1105,7 +1159,8 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     migrated with an epoch-0 clock like `_adoptLegacy`: two phones' different legacy values
     would then tie and one phone's would silently win; with the fallback each phone keeps
     what it had until the rider edits the bike. A ride with no bike (imports) or a deleted
-    one gets the active bike's. Consumers: `activeBikeSettingsProvider` (wheel →
+    one gets the active bike's. Consumers: `activeBikeSettingsProvider` (wheel, through
+    `activeBikeSetupProvider` so a wheel set's own size wins (0.31.0) →
     `sensorSettingsSyncProvider`, listened from `main()` → `SensorService.setWheelCircumference`,
     which also updates already-linked `CscCalculator`s; auto-pause → `RideController`,
     read **per fix**, so a mid-ride bike switch applies from the next one; auto-start →
@@ -1357,6 +1412,812 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     CHAIN group in `home_overlay_test`), GUI `integration_test/chains_test.dart` (add a chain
     in Settings, wax it, ride with the CHAIN tile counting along and turning red, the
     reminder on stop opens the chains and the stats, the tile opens the chains).
+
+* **Wheel sets** (0.31.0; `lib/core/models/wheel_log.dart`, `bike_setup.dart`,
+  `lib/core/metrics/wheel_sets.dart`, all pure + unit-tested; `lib/features/wheels/`). Asked
+  for to switch the Fokus between summer wheels and winter wheels with spikes. Built like the
+  chains: per bike, `WheelSet`s (name, `tyre`, `circumferenceMeters`, `extraWeightKg`; a
+  null value = the bike's own) and `WheelEvent`s ("put on at"), each one record with a clock
+  (newest wins, removal markers), in prefs (`bike.wheels`, `SharedPrefsWheelLogStore`), synced
+  inside the profiles file.
+  * **`BikeSetup`** = a bike's own `BikeSettings` + the set on it: `tyre` (set's → bike's →
+    the kind's typical), `crr`, `cdaM2` (the kind's), `bikeWeightKg` (+ the set's extra),
+    `wheelCircumferenceMeters` (set's → bike's). **Everything that uses tyres, weight or
+    wheel size reads a `BikeSetup`**: the live estimate and the speed sensor
+    `activeBikeSetupProvider` (from `activeBikeSettingsProvider` + the set on the active bike
+    now), the power sheet, the ride card `bikeSetupLookupProvider(bikeId, at:)`. **Never fold
+    the set into `activeBikeSettingsProvider`**: `saveHomeLayout` saves
+    `activeBikeSettingsProvider.copyWith(homeLayout: …)` back as the bike's settings, which
+    would write the set's values into the bike.
+  * **Which set** (`wheelSetAt`): the set of that bike put on last at or before the time, a
+    deleted set too (it keeps the time it was on, so its rides keep its tyres); none before
+    the bike's first switch = the bike's own. A ride counts by its **end**, not its start (a
+    switch logged a minute into a ride that started by itself still counts for it) — unlike
+    the chains, which count by the start. Distances (`computeWheelStats`, `wheelStatsProvider`)
+    are derived from the rides list, never stored.
+  * **UI:** `/bike-profiles/:id/wheels` (`WheelsScreen`, the bike settings' "Wheels" section):
+    sets with their values and distance, "Put on" (now, Undo snackbar — `putWheelsOn`, shared),
+    add/edit dialog (empty fields = the bike's; the first set is put on unless unticked), the
+    switches with editable dates (`pickWhen`, the chains' date/time dialog). The bike settings'
+    Tyres / Wheel circumference rows show the set's value while it has one, and open the wheel
+    sets. **Quick switch:** the home screen's bike chip sheet lists the active bike's sets
+    (`showBikeProfilePicker(wheelSets:, onWheels:)`; the ride-detail picker passes none).
+  * Tests: unit (`wheel_log_test`, `wheel_sets_test` incl. `BikeSetup`,
+    `wheel_log_controller_test` incl. the providers, a wheel set in `live_power_test`, the
+    sensor's wheel size in `hardware_button_controller_test`, `profile_sync_test`, a
+    two-phone case in `sync_service_test`; 19 mutations caught), widget
+    (`wheels_screen_test` incl. the bike settings and the chip sheet, the ride card on the
+    wheels of its end in `ride_power_card_test`, `power_info_sheet_test`), GUI
+    `integration_test/wheels_test.dart` (two sets made in the bike settings, the sensor's wheel
+    size and POWER following them, the switch from the bike chip mid-ride, the ride counted
+    for the set it ended on). Not yet seen on a phone.
+
+* **Rain radar overlay** (0.18.0; `lib/core/radar/` pure + unit-tested,
+  `lib/features/radar/`). Switched on from the app bar's **layers menu** (`_MapLayersMenu`:
+  "Rain radar" + "Manage maps…" — the layers icon used to open Manage maps directly; it's
+  filled while the radar is on) or Settings → Appearance (`AppSettings.radarOverlay`, off by
+  default). Home map only.
+  * **Source: DWD's composite first, OPERA beyond it** (0.32.0; `DwdRadarSource`,
+    `radar_grid.dart`). The rider compared again (14 Dec 2026 ~21:00 UTC: DWD's map light
+    rain, the app none, for 20 min). Not timing, smoothing or projection — OPERA's data:
+    against DWD's 10-min rain gauges (90 stations in southern Bavaria, opendata.dwd.de
+    "now"), the stations whose wet/dry agreed were DWD's WMS 75/78 (21:00/21:15), OPERA RATE
+    raw 57/69, as the app drew it 63/70, **DWD's data through the app's own drawing 74/78**
+    (`.cache/compare/radar/`; OPERA had rain in the Alpine valleys — Krün, Kreuth,
+    Lenggries, Garmisch — and missed Inzell, Samerberg, Bad Feilnbach). Overlap (IoU) OPERA vs
+    DWD peaked at zero time shift (~0.75). **The API** (GeoServer): newest time = WMS 1.1.1
+    `GetFeatureInfo` on `dwd:Niederschlagsradar` at a **fixed point** (51.0 N 10.5 E, never the
+    rider's), its `REFERENCE_TIME` (the newest analysis, 3-10 min old; the layer's default
+    `TIME` is a **forecast** frame — the product runs to +2 h, the planned nowcast); tiles =
+    WCS 2.0.1 `GetCoverage` of `dwd__Niederschlagsradar` (= `Radar_rv_product_1x1km_ger`,
+    field RV_ANALYSIS) with `subset=Lat(s,n)`, `Long(w,e)`, `time("ISO")`,
+    **`REFERENCE_TIME("ISO")`** (the analysis; see the forecast below),
+    `geotiff:compression=Deflate`, below level 0 `scaleSize=i(W),j(H)`. The answer is a
+    big-endian tiled Deflate float32 GeoTIFF, georeferenced by ModelTransformation (34264),
+    EPSG 4326, on the server's own grid (~0.0129° × 0.0087°, the box widened ~3 % each side),
+    so `readGeographicTiff` (`cloud_geotiff.dart`) reads it and `packTile` takes each tile
+    pixel's centre from it. **Values: mm per 5 min** (×12 = mm/h, checked against the WMS
+    class edges); 0 or -0.001 = nothing detected, **-999 = no coverage** (Vienna, Graz,
+    Klagenfurt, Bozen, Lienz), 4294967296 = the GeoTIFF's no-data beyond the composite.
+    `DwdRadarSource.grid` is our own `LatLonGrid` (1.47 E / 56.21 N, 0.013° × 0.009° ≈ 1 km,
+    1326 × 1167, 256 px tiles ≈ 280 × 250 km, 4 levels to one 166 × 146 tile). Requests are
+    usually 0.2-0.3 s; transient HTTP 500s and TLS handshake failures happen (→
+    `RadarUnreachable`, tiles retried after 30 s). A Munich tile in rain ~60 KB, a dry one
+    ~1.5 KB. `RadarProvider` (`radar_frame.dart`) carries each source's timing: DWD every
+    5 min, out after 4 (next check at frame + 9), a minute between "not yet" checks, kept
+    30 min, amber after 20 (on 15 Dec 2026 frames came 10 min late, so a frame was 15 min old
+    just before the next), ≤ 6 tiles, **not** read as snow (`snowAsRain` false: RV is DWD's
+    map's own value, snow included; the stars still show), smoothed **4 pixels each way at
+    level 0** (σ 1.4 km, the look the rider chose on 1 km DBZH), 2 at coarser levels; OPERA
+    as below. **Two layers in one picture** (`RadarRasterJob.layers`, `RadarRasterLayer`):
+    each place comes from the first layer that covers it — outside its grid or mostly no
+    coverage → the next; a first-layer tile still loading draws **nothing**, not OPERA's
+    picture; grey only where every layer is exhausted and one said no coverage.
+    `RadarRaster.beyondFirst`/`layersUsed` go back to the controller (`coverage(beyondPrimary:,
+    primaryDrawn:)`), which fetches OPERA (`radarFallbackSourceProvider`, its own `_Feed`)
+    **only while the picture reaches beyond DWD's coverage, or DWD has no picture**
+    (offline/unavailable), and drops it again otherwise. `RadarState.frame` = DWD's,
+    `.fallback` = OPERA's (only while needed), `.drawn` = those whose pictures are on the map
+    (the credit's and the time's — over Monaco only OPERA's). Drawing cost with DWD's 9 taps
+    (JIT, rain over half the area, 468 × 1024): 48-76 ms at zoom 9-15.
+  * **Beyond DWD: OPERA RATE** (surface rain rate in mm/h, 2 km, a frame every 15 min, out
+    **12 min** after its time — on 14 Dec 2026 every one to the second — kept 24 h) from
+    `https://s3.r1.cloud.eumetsat.int/openradar-24h/`, file name from the clock
+    (`OPERA@YYYYMMDDTHHMM@0@RATE.tiff`, `OperaRadarSource.pathOf`), no listing call (the
+    bucket does list, `?list-type=2&prefix=…`, handy for checking delays).
+    **Not DBZH** (maximum reflectivity, 1 km, every 5 min, out after 4), which 0.18-0.29.0
+    drew: it's the strongest echo anywhere in the column, so in winter it shows
+    precipitation aloft that never reaches the ground (and the melting layer's bright
+    band). The rider saw "the radar looks different on DWD (shifted?)": on 14 Dec 2026 05:15
+    UTC DBZH had rain over all of Munich, while DWD's WMS and RATE — matching each other
+    town by town — had Munich dry and the rain 15-20 km south (Garmisch → Kufstein). Not a
+    shift: the projection was right. RATE's metadata says `zr_a` 200 / `zr_b` 1.6, i.e.
+    Marshall-Palmer like the colour classes, so `radarLevelsOfRate` packs mm/h back into
+    the reflectivity levels the drawing and the snow conversion work in. Chosen because the rider is in **Germany and Austria**: DWD's WMS
+    (`dwd:Niederschlagsradar`, easy server-rendered tiles, even a +2 h nowcast) returns
+    no-data (-999 via GetFeatureInfo) for Graz, Vienna, Klagenfurt and Bozen; RainViewer's
+    free tier stops at zoom 7, has no nowcast since 2026 and is personal/educational only;
+    GeoSphere Austria publishes only NetCDF4/HDF5 grids (~0.8 MB a step, slow). OPERA has
+    no Austrian or Italian radars in its node list, but neighbours cover Vienna; whether
+    rain in Carinthia's valleys shows is the radars' limit, not the app's. The bucket
+    answers **403** (not 404) for a frame not out yet. If EUMETNET moves it again, the
+    backup is `https://object-store.os-api.cci1.ecmwf.int/openradar-24h-backup`.
+  * **Only the needed bytes**: the file is a cloud-optimised GeoTIFF (1900 × 2200 at 2 km,
+    512 px Deflate tiles, two float32 samples per pixel — RATE + quality — overviews at
+    4-16 km; DBZH was 3800 × 4400 at 1 km).
+    `parseCloudGeoTiff` (our own minimal reader: classic TIFF, chunky float32, Deflate, LAEA
+    GeoKeys — anything else is a `FormatException`, so a format change shows "no radar",
+    not a wrong picture) reads the header from one 16 KB range request; `radarTilesFor`
+    picks the coarsest level whose pixels cover ≤ 2 screen pixels (≤ 4 tiles, else
+    coarser) and only those tiles are range-fetched. Samples are packed to a byte
+    (`radarLevelsOfRate`: NaN or 0 mm/h = covered/no echo → 0, fill -9999000 = no coverage
+    → 255, else the rate's Marshall-Palmer reflectivity in 0.5 dBZ steps, ~7 % in mm/h).
+    Drawn from 0.1 mm/h (7 dBZ); no coverage is a faint grey.
+  * **The look: like the DWD app** (0.19.2, chosen by the rider from renders of the same
+    frame beside a WarnWetter screenshot). Colours are DWD's radar-map classes
+    (`kRadarClasses`, the `dwd:Niederschlagsradar` SLD on maps.dwd.de: 15 classes
+    0.1-150 mm/h, `intervals`, so flat colours with sharp edges; dBZ ↔ mm/h by
+    Marshall-Palmer Z = 200 R^1.6, `radarDbzOfRate`/`radarRateOfDbz`), all at `kRadarAlpha`
+    (65 %). **The app's map is smoothed** (the WMS draws crisp 1 km squares when zoomed in,
+    the app doesn't): broad bands, no 1 km detail. `rasterizeRadar` therefore averages the
+    radar pixels' **rain rates** (no echo = 0) with a binomial kernel **2 pixels each way**
+    (1 4 6 4 1, σ = 1 radar px = 2 km; on 1 km DBZH it was 4 each way, 1 8 28 56 70 56 28 8
+    1, σ 1.4 km — kept on 2 km pixels it blurred bands into blobs and averaged a 6 km
+    shower's core two classes down), **over covered pixels only** (weights summed
+    alongside — rain neither fades at the coverage's edge nor spills into a tile that isn't
+    loaded), then a **cubic B-spline** over the 4 × 4 around each picture pixel. In mm/h,
+    not dBZ: light rain's band at the edge is a few km wide, as on DWD's map. The averaged
+    value also exists a few pixels past the coverage, so the B-spline runs up to the edge
+    without a seam (the prototype switched to a straight blend at the coverage edge and
+    drew steps). History: 0.18 took the pixel under each picture pixel (squares); 0.19.1
+    blended bilinearly in dBZ with a continuous colour scale — "smoothed but chunky" and
+    blurred; classes over a Catmull-Rom field (no averaging) still drew every 1 km pixel
+    as a blob — "neither smoothed nor cubic, like the DWD app". **Snow reads 1-2 classes
+    heavier than in the DWD app** (in the comparison, snow over Holzkirchen: yellow where
+    DWD showed 0.4-1 mm/h green): radar sees snow brighter per mm of water, and DWD's
+    composite converts it with a snow relation; with Z = 2000 S² the colours matched.
+    That needs to know where it snows — planned with the rain/snow stars (0.20.0, the area's
+    weather from Open-Meteo). Outside the coverage is grey where the four radar pixels
+    around are mostly outside it. The picture is
+    always as fine as `_maxImageSide` (1024) allows — ~2 map px a picture pixel; 0.18 drew
+    3 picture pixels a radar pixel and let the GPU scale it up. Cost: the needed radar
+    pixels (plus the kernel's 2 each way) are unpacked into a window once (`Float32List`s),
+    averaged in two separable passes (unrolled inside), each picture pixel reads 16 rates
+    and walks the 15 class bounds, the position steps linearly along a 16 px block; dry
+    pixels are skipped early (`nearRain`: the B-spline is a weighted mean, so it can't
+    reach 0.1 mm/h if none of its 16 does). On the dev PC (AOT, the picture the app plans:
+    461 × 1024, the level/tiles `radarTilesFor` picks): 20-55 ms at zoom 8-15, ~100 ms at
+    zoom 7 (level 1, 4 tiles — the most radar pixels averaged); the machine's speed varied
+    2× between runs, so compare only within one run (`.cache/compare` was the scratch
+    tool). 65 % (0.18 had up to 90 %) so streets show through, and the location dot
+    gets a dark ring while the radar is on (`LivePositionMarker.haloColor`, `map_screen`
+    `_dotHalo`): the dark style's cyan dot is close to the light-rain colours. Tests:
+    `radar_raster_test` (a field linear in mm/h drawn exactly where it is, a pixel-by-pixel
+    checkerboard one even colour, the sharp class edge at 15 and 40 dBZ rising
+    monotonically and reaching only a few pixels out, a small shower keeping its core's
+    class, a lone shower round, a missing neighbour tile — mutation-checked: no averaging,
+    squares, unloaded pixels counted as dry, the 1 km kernel; these run on the DBZH
+    fixture's grid, the raster only sees levels and the grid; the
+    B-spline vs a straight blend on the averaged field isn't pinned, the difference is
+    slight once averaged), `radar_palette_test` (DWD classes, Marshall-Palmer, the class of
+    a rate agrees with the levels', RATE packing, one alpha), the ring in `live_track_marker_test`
+    (rendered) and `radar_test` (on/off). Compared offline from real OPERA frames beside the
+    rider's WarnWetter screenshot, and in 0.29.1 RATE beside DWD's WMS at zoom 8 and 10.
+  * **Projection:** ellipsoidal Lambert azimuthal equal-area (`LaeaProjection`, Snyder),
+    GeoKeys: centre 55° N 10° E, FE 1 950 000, FN -2 100 000, WGS 84; model origin (0, 0)
+    at the top-left. Checked against EPSG Guidance Note 7-2's worked example (to the cm)
+    and against DWD's radar for the same 5 minutes (echoes overlap best at zero shift).
+    Overview pixel size = extent / width (3800/237 ≠ 16).
+  * **Drawing: our own overlay widget, not a second mapsforge `TileView`** —
+    `TileJobQueue._currentJob` is **static**, so two tile views abort each other's jobs.
+    `RadarOverlay` (a `MapsforgeView` child *before* the marker overlay, so track and dot
+    stay on top; `IgnorePointer`) renders one image for the screen plus half a screen around
+    it at the current zoom (`rasterizeRadar` in `Isolate.run`; projection exact every 16 px,
+    interpolated between), shown through mapsforge's `TransformWidget` (pinch/shift); it
+    re-renders only on leaving that area, a zoom change or a new frame/tiles, and keeps the
+    old image (scaled) meanwhile. `decodeImageFromPixels` with `rgba8888` takes
+    **premultiplied** alpha (`radarRgbaTable`).
+  * **When it downloads** (`RadarController`, one `_Feed` per source): only while on
+    **and** the app is in the foreground (`appForegroundProvider`, shared with the TEMP
+    tile); on switch-on / coming back it checks at once (unless the next frame isn't due
+    yet), then at frame time + interval + delay — DWD + 9 min (picture 4-15 min old, dropped
+    after 30, amber after 20), OPERA + 28 min (13-28 min old, dropped after 45, amber after
+    30) — retrying after a minute (DWD) / 2 min (OPERA) when the next isn't out, every 2 min
+    when unreachable; for OPERA `radarCandidateTimes` tries the last hour's slots from 10 min
+    back. A failed tile isn't retried for 30 s (the overlay asks on every map move). Your
+    position never goes out — only which tiles (the snow below sends grid-cell centres of
+    the area shown). **Controller tests step the fake clock 10 s at a time with the fake
+    timers** (`wait`): moving `now` to the end first and pumping the whole span made timers
+    fire with a later `now` than their own time, and a 1-minute retry ran ~26 times.
+  * **DWD's 2-hour forecast** (0.33.0; `RadarForecastBar`, `radar_forecast_bar.dart`).
+    The same coverage holds DWD's nowcast: every analysis is moved on for 2 h in 5-min
+    steps (`RadarProvider.forecastRange`; OPERA has none — its `tile` refuses an `issued`).
+    **Always name the analysis** (`REFERENCE_TIME`, `DwdRadarSource.tileUri`'s `issued`, the
+    picture's own time for an observed one): asked without it, a time ahead came from the
+    *oldest* run reaching it — on 15 Dec 2026 +30 min matched the run made 90 min earlier
+    (+5…+120 from one run all differ; +125 snaps to +120; for analyses pinned = unpinned at
+    now, −30 and −60). A forecast frame is a `RadarFrame` with `issued` (`isForecast`).
+    **Controller:** `openForecast` (bar at 0 = the picture), `showForecast(m)` (5-min steps,
+    ≤ 120), `closeForecast`; `RadarState.forecastMinutes` (null = closed) and `.forecast`
+    (the frame, null at 0 or without a DWD picture). Forecast frames are cached per step for
+    the current DWD picture (`_forecastFrame`; a newer picture makes them all anew — the
+    shown one reloads at once) and forgotten on close / radar off; `request(area)` also loads
+    the shown step's tiles (`_loadForecast`, single-flight per step, failed tiles wait 30 s).
+    `preloadForecast` loads every step in play order (from the one after the shown, wrapping)
+    and `forecastReady(m)` says whether a step has its tiles. **`whenComplete(() => map.remove(k))`
+    returns the future itself and waits for it — forever**: the cleanup is a block. While a
+    forecast is shown, `drawn`/`shown` = [forecast]; the overlay draws it **alone** (no OPERA
+    layer — it would mix two times) and reports no coverage (that would start OPERA for
+    nothing); the snow stars are today's weather on the forecast's rain. Credit: "Forecast
+    HH:MM" in `kRadarForecastColor` (light blue, never amber). **The bar** (above the credit
+    line, over the bottom tiles — `map_screen` closes it when a ride starts): play/pause,
+    a `Slider` 0-120 (24 divisions), "+35 min" over the time, ×. Playing steps every 700 ms,
+    waits up to 6 beats for the next step's tiles, holds 2 at the end, then from 0; dragging
+    pauses. Opened from the layers menu ("Rain forecast (2 h)", `radarForecastItem`, only
+    with the radar on) or the sheet's "Show the forecast" (only on DWD's picture). Played
+    through over a few rainy 280 km tiles, up to ~3 MB. Tests: `radar_controller_test`
+    ("DWD's forecast": frames named with the picture, a newer picture, play order, close,
+    no DWD picture / radar off), `dwd_radar_source_test` (REFERENCE_TIME in both requests),
+    `radar_source_test` (OPERA refuses), widget `radar_forecast_bar_test` (slider, play
+    waiting/holding/restart, drag pauses, nothing without a picture), the credit and the sheet,
+    GUI `radar_test` (Munich → menu → +60 → tiles asked with time + REFERENCE_TIME, the
+    overlay's `pictureTime`, the credit; played; closed → the picture again).
+  * **Credit (CC BY):** `RadarCredit` on the OSM credit's line, to its left (the line is
+    now a `Row`): colour scale, picture time or why there's none ("Radar …", "Radar
+    offline", "No radar data"), then "· © DWD" / "· © EUMETNET" (whose pictures are drawn,
+    `radarCredits`/`radarOwners`; DWD while there's none), each its own `Text` — on a narrow phone
+    only the status is ellipsised, never the credit (the 320 dp emulator cut it to
+    "© EU…" while it was one string). Since 0.20.0 the credits sit in a `FittedBox`
+    capped at the line's width (smaller type rather than cut) and the scale is left out
+    when the measured credits (`_creditWidth`) leave no room — `Flex.clipBehavior` doesn't
+    stop the debug overflow error, so clipping wasn't enough. A tap opens
+    `RadarInfoSheet` (`radar_info_sheet.dart`: legend of the classes, the snow marks, what's
+    sent, the sources with their links). About has `radarCreditTile` (DWD: source, licence,
+    "smoothed and recoloured", DWD's legal notice) and `radarOperaCreditTile` (EUMETNET).
+    NOTICE.md lists both. `test/fixtures/dwd/` holds three real answers of 14/15 Dec 2026
+    (the time JSON, a WCS tile over Munich in rain, 3.7 KB, and one over Graz, -999).
+    `test/fixtures/opera/` holds the head of a real
+    DBZH frame (30 KB) and a real RATE frame (49 KB) — header + the 16 km overview — with
+    their CC BY note; the controller and source tests use the RATE one.
+  * Tests: unit (`laea_projection_test`, `cloud_geotiff_test` — real fixture + synthetic
+    COGs from `test/support/test_cog.dart`, `radar_palette_test`, `radar_frame_test`,
+    `radar_raster_test` — per-pixel against exact projection, `radar_source_test` — range
+    requests via `rangeServingClient`, RATE file names, 15-min slots, mm/h packed,
+    `radar_controller_test` — schedule (due 13 min after the next slot), offline, max age,
+    background, tile retry; DWD's 5-min schedule and 30-min age, OPERA only beyond DWD or
+    while DWD has none; `dwd_radar_source_test` — the grid, `readGeographicTiff` on the real
+    answers and synthetic ones (`buildTestGeographicTiff`: tiled/strips, endianness,
+    transformation/tie point, refused projections), the requests (fixed point, box, time,
+    scaleSize only below level 0), mm/5 min ×12, -999 and no-data; the layered group in
+    `radar_raster_test`; mutation-checked in 0.29.1 and 0.32.0), widget (`radar_credit_test`, radar switch + About credit in
+    `settings_screen_test`), GUI `integration_test/radar_test.dart` (since 0.32.0 a fake
+    DWD map server too: over Monaco — beyond DWD — only DWD's time is asked and OPERA's
+    picture is drawn and credited; a fix in Munich → DWD's tile, "© DWD" with its time, no
+    more OPERA requests; layers menu → a
+    synthetic OPERA frame with rain over Monaco, served through the real source, is drawn;
+    off again). `map_test` now opens Manage maps through the layers menu.
+  * **Snow: stars and snow's own colours** (0.20.0; `lib/core/weather/precip_type.dart`,
+    `precip_grid.dart` pure + unit-tested, `PrecipController` in
+    `features/radar/application/precip_providers.dart`; switch `AppSettings.radarSnow`, on
+    by default, Settings → Appearance under the radar switch). The rider wanted to see rain
+    vs snow "rather for the area around where I probably will go", stars like the DWD app.
+    * **Grid:** points every 0.05° (`PrecipPoint`, named by finest-grid indices so a value
+      fetched zoomed in is reused zoomed out), every 2^k of them for big areas
+      (`precipStepFor`: ≤ 64 points in the picture, ~16 on screen). The snow share (rain 0,
+      sleet ½, snow 1) is blended bilinearly between points **over those with a value**
+      (`PrecipField.shareAt`) — smooth, so colours and stars fade instead of following
+      grid lines.
+    * **Type** (`classifyPrecip`): Open-Meteo `current=temperature_2m,dew_point_2m,rain,
+      showers,snowfall,weather_code` (6 variables: one call each; > 10 count more). The
+      model's own split where it has precipitation (snow / rain / both = mixed; freezing
+      rain or drizzle, WMO 56/57/66/67 = mixed); model dry but radar wet → wet-bulb
+      (one-third rule): ≤ 0.5 °C snow, ≤ 1.5 °C mixed. Not `snowfall_height`: 470 m in
+      Innsbruck (584 m) while it rained at 4 °C.
+    * **Drawing** (`rasterizeRadar` with `RadarRasterJob.precip`, returns `RadarRaster`):
+      the share is computed on the 16 px projection grid and stepped per pixel; the
+      averaged rain rate R becomes (1-f)·R + f·√0.1·R^0.8 (Z = 200 R^1.6 = 2000 S²,
+      Gunn-Marshall) — converting after averaging, not per radar pixel, is an
+      approximation that keeps it to one field. Marks: one per 14 map-px square at a
+      hash-jittered spot (`_hash` of the square, so they're fixed to the map), kept on rain
+      pixels with f ≥ 0.75 (star) or 0.25-0.75 (star or drop by hash); drawn by the
+      overlay's painter with `drawRawPoints` (strokes for six-armed stars, round points for
+      drops), white over a dark edge. The raster also returns `wanted`: the grid points
+      around every 16 px sample where the (unconverted) rate ≥ 0.1 mm/h.
+    * **Fetching:** the overlay calls `want(wanted)` after each picture; the controller
+      asks only for points without a value from the last 15 min, nearest the map's middle
+      first, ≤ 36 a request, ≤ 1000 points an hour (Open-Meteo doesn't document whether a
+      multi-location request counts once or per location — budgeted as per location; free
+      limits 600/min, 5000/h, 10000/day per IP), only with radar + snow on and the app in
+      the foreground, values kept 1 h, a failure waits 2 min; switching off forgets them.
+      Each fetch bumps `PrecipState.version`, which is part of the overlay's plan → the
+      picture is drawn again with the values (first drawn as rain).
+    * **Credit:** " · Open-Meteo" on the radar's line while values are in use (CC BY asks
+      for it next to the data); the sheet links open-meteo.com and the licence. About's
+      Open-Meteo tile mentions the radar; NOTICE.md's row too.
+    * Tests: unit (`precip_type_test`, `precip_grid_test`, the multi-point request and a
+      real two-point answer in `open_meteo_test` — `test/fixtures/open_meteo/`,
+      `precip_controller_test` — fake clock: cache, nearest first/batches, retry, budget,
+      off/background; the snow group in `radar_raster_test` — snowfall scale, a star a
+      square, stars only on rain with enough snow, fixed to the map, wanted points;
+      mutation-checked), widget (`radar_info_sheet_test`, credit incl. a narrow line with
+      both credits, the switch in `settings_screen_test`), GUI `radar_test` (an Open-Meteo
+      answer with snow through the real client: only 0.05° points sent, stars drawn, the
+      credit, the sheet). The look was compared offline on the rider's Holzkirchen
+      snowfall (colours then matched DWD's); not yet seen on a phone.
+
+* **TEMP tile — current temperature** (0.19.0; `lib/core/weather/open_meteo.dart` pure +
+  unit-tested, `lib/features/weather/`). `HomeTile.temperature` (id `temp`), added like any
+  tile; an older app drops the unknown id from a synced layout (`HomeLayout.fromJson`).
+  * **Source: Open-Meteo** `current=temperature_2m` (`timeformat=unixtime`, `timezone=GMT`;
+    answer checked to be °C, read as UTF-8 whatever the headers say). Chosen over DWD/Bright
+    Sky: gridded values at any point (Austria too), one simple API that the route forecast
+    can reuse (several coordinates per request). Terms: free API non-commercial only, limits
+    per IP (10 000/day — per phone), CC BY 4.0 with "a link next to any location Open-Meteo
+    data are displayed".
+  * **What's sent: `WeatherPoint`** — the fix snapped to a 0.02° grid (~2 km, the models'
+    own grid) and its height rounded to 10 m (`elevation=`, Open-Meteo's downscaling: 520 m
+    lower read 3.4 °C warmer in Munich). No height → parameter left out (90 m DEM of the
+    snapped point). **A height must be real**: the emulator's fixes say 0 m (TEMP read sea
+    level there), and on iOS geolocator turned "no valid height" into 0.0 — now null in
+    `AppleLocationService.toSample` (`altitudeAccuracy > 0`), which also fixed ELEV/climb.
+  * **When (`WeatherController`, `currentWeatherProvider`, autoDispose):** alive only while
+    a TEMP tile watches it, asks only in the foreground (`appForegroundProvider`, shared with
+    the radar): at the first fix, then every 15 min (`refreshEvery`), or 5 min after the last
+    request once in another cell (`refreshAfterMove`); a failure retries after 2 min, a value
+    older than 2 h (`maxAge`) is dropped. Every check that isn't due **arms the timer for
+    when it is** — a check that came early (clock change) used to end the refreshing.
+  * **Credit:** "Open-Meteo" on the tile's label line (`MapStat.detail`, which now
+    **scales down instead of ellipsising** — on a ~110 dp tile it was cut to "Open-M…";
+    CHAIN's Σ benefits too); a tap opens `WeatherInfoSheet` (value with one decimal and its
+    time, what is sent, "Weather data by Open-Meteo.com" + CC BY links); About has
+    `weatherCreditTile`; NOTICE.md lists it.
+  * Tests: unit (`open_meteo_test` — snapping, request, real answer, errors;
+    `weather_controller_test` — fake clock: first fix, 15 min / move / retry / max age,
+    background, gone with the tile; mutation-checked), widget (TEMP group in
+    `home_overlay_test` incl. a 330 px screen, `weather_info_sheet_test`, About credit,
+    `formatTemperature`), GUI `integration_test/weather_test.dart` (TEMP added in the
+    editor, an Open-Meteo answer through the real client, the snapped request, the sheet).
+    Checked on the emulator against the real API (Munich, tile + sheet).
+
+* **WIND tile** (0.22.0; `lib/core/weather/wind.dart`, `lib/core/metrics/travel_heading.dart`
+  pure + unit-tested, `wind_providers.dart`, `wind_arrow.dart`). Asked for by the rider: "whether
+  you're currently facing headwind, from behind or the side, like some arrow and colour".
+  * **The wind** rides on the TEMP tile's request: `OpenMeteoClient.currentVariables` =
+    temperature, `wind_speed_10m`, `wind_direction_10m`, `wind_gusts_10m` (4 variables, one
+    call; `CurrentWeather.windKmh/windFromDegrees/gustKmh`, null if missing; km/h checked).
+    Same `currentWeatherProvider` (15 min / 5 min after a cell change), so TEMP and WIND
+    together cost one request. The model's 10 m wind — near the ground it's less (the sheet
+    says so).
+  * **Direction of travel** (`TravelHeading`, `travelHeadingProvider`, autoDispose): there is
+    no GPS course in `GeoSample`, so it's the bearing from the last accurate fix ≥ 25 m back
+    (positions of the last 30 s) to the newest — over 25 m a few metres of noise turn it by
+    degrees, not a side, and a turn shows within ~4 s at 25 km/h. Only at ≥ 2 m/s (the fix's
+    speed, else from the distance to the previous fix); stopped, the last direction is kept
+    for 60 s (a traffic light), then there is none; `isAccurateEnough` fixes only.
+  * **Sides** (`windSideOf`): < 5 km/h calm; within 45° of straight ahead = head, within 45°
+    of behind = tail, else side — only for the sheet's words now. **Colours** (since 0.26.0,
+    asked for by the rider: "depend on the relative wind speed facing or from behind"):
+    `windColor(headwindPart(kmh, from, heading))` — the wind's part along the way
+    (speed × cos of the angle; + into the face, − from behind), white60 → amber
+    `0xFFFFD54F` at 10 km/h → red `0xFFFF6B6B` at `kFullWindKmh` (20) into the face,
+    white60 → light green at 10 → green `0xFF81C784` at 20 from behind; straight across
+    stays neutral. Used by WIND, TEMP/WIND, the weather sheet, the route forecast's arrows
+    and the arrow at the dot (neutral white there). 0.22-0.25 coloured by side (head red,
+    side amber, tail green), whatever the strength. The
+    arrow (`WindArrow`, `Icons.navigation` turned `windArrowDegrees`) points where the wind
+    **blows**, the way ahead up (a headwind points down, at the rider). Standing still the
+    tile shows where the wind comes from as a compass word (`compassName`, 8 points) instead
+    of an arrow — a north-up arrow would read as relative. Tap → the TEMP/WIND sheet ("Weather
+    here", now scrollable — the wind line made it overflow on the 320 dp emulator): speed,
+    gusts, from where, "Riding W: from behind (25 km/h pushing)" / "against you (16 km/h
+    head-on)" — the part along the way the colour shows.
+  * Tests: unit (`wind_test`, `travel_heading_test` — noise, turns, the traffic-light hold,
+    bad fixes, no speed; the wind in `open_meteo_test` with a real answer
+    `test/fixtures/open_meteo/current_wind.json`; mutation-checked), widget (WIND group in
+    `home_overlay_test`, the wind in `weather_info_sheet_test`), GUI
+    `integration_test/wind_test.dart` (WIND added in the editor, an Open-Meteo answer with an
+    easterly, ride east → red arrow at the rider, west → green forward, the sheet). Not yet seen
+    on a phone.
+* **Weather along the followed route** (0.21.0; `lib/core/weather/hourly_forecast.dart` +
+  `lib/features/weather/domain/route_weather.dart` pure + unit-tested,
+  `route_weather_providers.dart`, `route_weather_strip.dart` / `route_weather_sheet.dart`).
+  The third weather use case (after TEMP and the radar): what the rider will meet further on.
+  * **Stops** (`routeWeatherStops`): the route's start, every 5 km and its end (an end
+    within a quarter spacing of the last stop takes its place), at most 40 (longer routes
+    spread them); each with the route's direction over ±300 m (for head/tailwind) and its
+    GPX height. Sent as `WeatherPoint`s (0.02° grid, height to 10 m, like TEMP); stops in
+    the same cell at the same height are asked once (the demo loop is one cell).
+  * **Request** (`OpenMeteoClient.forecastUri`): all stops in one, `hourly=` 7 variables
+    (temperature, precipitation, its probability, snowfall, weather code, wind speed and
+    direction), `past_hours=1`, `forecast_hours=48` (a ride planned for tomorrow),
+    `elevation=` only when every stop has a height (the lists must match).
+  * **Reading a moment** (`HourlyForecast.at`): temperature and wind interpolated (wind as a
+    vector, so 350°/10° blend to north); precipitation, probability, snowfall and code are
+    Open-Meteo's **preceding-hour** values, so a moment reads the entry ending after it (on
+    the hour: the one ending then). `wet` = ≥ 0.1 mm or ≥ 50 %; `snowy` = snowfall or a snow
+    code. `headwindKmh(bearing)` = speed × cos(from − bearing), positive into the face.
+  * **Arrival times** (`RoutePace.of`, first that applies): this ride's average once it has
+    gone 3 km (≥ 1.5 m/s); the route's own times (a timed GPX, e.g. Komoot's plan); the
+    rider's usual speed (`usualSpeedMps`: distance over moving time of the last 10 finished
+    rides ≥ 5 km, of the active bike if it has any); 25 km/h (`GhostRider`'s default).
+    **From where** (`routeWeatherFromMeters`): riding = the place on the route; not riding =
+    the start, unless on the route ≥ 1 km from either end (a loop's start is its end too —
+    `RouteNavigator` may put a rider at home at the loop's end). Not riding, the sheet offers
+    a departure (`routeDepartureProvider`, in memory: now / in 1, 2, 4 h / tomorrow 9:00).
+  * **The view** (`routeWeatherProvider`): "here" (the nearest stop's forecast, now) plus
+    every stop more than a quarter spacing ahead, re-made on a minute tick and when the
+    place on the route moves 100 m; `RouteWeatherSummary` → the tile's line ("Rain in 12 km
+    · ~14:35", "Snow now · dry in 15 km", "Rain to the end", "Dry to the end").
+  * **When it asks** (`RouteForecastController`, autoDispose — alive only while the WEATHER
+    tile or the sheet watches it): only in the foreground; at once for a new route, then
+    hourly; a failure retries after 2 min; a forecast older than 6 h is dropped (also while
+    offline). Budget: ≤ 40 locations an hour.
+  * **UI:** `HomeTile.routeWeather` (id `route_weather`, wide, shown only while following,
+    like ROUTE): bars for rain (blue) / snow (white) — faint for "likely" — the temperature
+    line with its high/low (once if they round the same), wind arrows along the bottom with
+    the route running to the right (coloured like the WIND tile, `windColor` of the
+    stop's `headwindKmh`), "Open-Meteo"
+    in the header (CC BY). Tap, or the follow menu's "Weather along the route": the sheet
+    (a row per stop: distance, time, WMO icon, °, mm or cm · %, wind arrow with the route
+    running up, km/h; what's sent; links).
+  * Tests: unit (`hourly_forecast_test`, the route group in `open_meteo_test` with a real
+    two-point answer `test/fixtures/open_meteo/route_two_points.json`, `route_weather_test`,
+    `route_forecast_controller_test` — fake clock: one request, hourly, dedupe, offline +
+    stale, background, new route, departure, riding; mutation-checked), widget
+    (`route_weather_widgets_test`, the WEATHER group in `home_overlay_test`), GUI
+    `integration_test/route_weather_test.dart` (demo route, tile added in the editor, an
+    Open-Meteo answer through the real client, the 0.02° request, the sheet, a later
+    departure, the follow menu). Not yet seen on a phone.
+
+* **Combined tiles, and the RIDE profile's header** (0.23.0; asked for "to reduce the number
+  of widgets needed"). All old tiles stay; these are added.
+  * **Combined tiles look like CHAIN since 0.25.0** — one value big, the other small at the
+    right of the label line (`MapStat.detail`, with `detailColor`/`detailLeading`). 0.23.0
+    put both values on the value line (`MapStatPart`, removed); the rider didn't like it.
+    **AVG/MAX** (`HomeTile.avgMaxSpeed`, id `avg_max`; shown label "AVG"): AVG as on its own
+    tile, "MAX 41.26" as the detail. **TEMP/WIND** (`HomeTile.tempWind`, id `temp_wind`,
+    picker label "TEMP/WIND" — "AIR" in 0.23/0.24; shown label "TEMP"): the temperature big,
+    the wind as the detail ("18 km/h" after a small `WindArrow` in the side's colour; standing
+    "W 18 km/h"), from the same `currentWeatherProvider` — TEMP, WIND, TEMP/WIND and the map
+    arrow together cost one request. Its label line has no room for the "Open-Meteo" credit,
+    so it's on the map's credit line (`WeatherCredit`, below).
+  * `MapStat`'s label scales down (leaving `_minDetail` 30 dp to a detail) instead of
+    overflowing, and **both lines keep their full-size height** (measured with a
+    `TextPainter`, as a `Text` lays them out — a guessed `fontSize × 1.2` was 0.08 px off and
+    the widget test caught it): a scaled-down line doesn't make its tile shorter than the rest
+    of its row.
+  * **RIDE profile** (`ElevationProfileStrip.stats`): ELEV (shown before a ride too), CLIMB
+    and GRADE in the header, one line scaled down as a whole (strip 88 dp instead of 76);
+    high/low labels at the chart's right for both profiles. **Speed colours:** each live
+    `ProfilePoint` carries `speedMps`, the mean of the fused speeds since the point before
+    (`ElevationProfileBuilder`; merged weighted by fix count when it halves), and
+    `profileSpeedBands` (`track_segments.dart`, beside `RideSpeedTrack.bands` — one place for
+    the colouring) turns them into the ride details' bands (`buildTrackRuns` +
+    `speedColorArgb`). A route's profile has no speeds and keeps the theme colour.
+  * **Gradient** (`GradeMeter`, `elevation.dart` → `RideElevation.gradePercent` →
+    `RideMetrics.gradePercent`): least-squares slope of the **raw** GPS height over distance
+    for the last **150 m**, shown from 90 m, whole percent, changed only once the slope is
+    0.8 % away from the shown value; fed only moving (≥ 0.3 m/s, like the climb) and only
+    with growing distance, so a stop keeps it; only during a ride. Chosen on the A33 backup
+    (`~/cycle-backups/a33_20261014_post_upgrade.sqlite`): against a reference profile
+    averaged from 54 rides of one commute, the error (median / one in ten) was 3.7 / 12 % over
+    50 m, 1.8 / 6 % over 100 m, 1.3 / 4.3 % over 150 m, 1.0 / 3.3 % over 200 m; without the
+    hysteresis the shown value changed every 2.5 s, with it every 5 s. Those heights are
+    whole metres (before 0.9.0's NMEA heights); re-run such a replay on newer rides, or look
+    at the iPhone's, before shortening the window.
+  * **A followed route's gradient** (0.24.0, `FollowRoute.gradeAt` → `routeGradeProvider`):
+    from the GPX's own heights over **100 m centred** on the rider's place on the route
+    (`RouteProgress.traveledMeters`; the window is cut short at the route's ends; null
+    without heights or off the route) — **turned round when riding against the route there**
+    (`gradeForRider`: the travel heading vs. the matched segment's bearing, > 90° apart):
+    `RouteNavigator` is stateless and matches the nearest segment, which on an out-and-back is
+    either leg, and a route can be ridden backwards; same road, same heights, opposite sign.
+    No heading yet = the route's way. Planned heights come from a terrain model — smooth,
+    no lag — so the window barely matters: on a 45 km Komoot GPX (a point every ~30 m) the
+    shown percent changed ~4 times a km at 50, 100 and 200 m alike. The ROUTE profile's
+    header shows it (TO GO: climb + distance left, then GRADE; a `ProfileStat` with an empty
+    label goes on from the one before), and **RIDE's GRADE prefers it** over `GradeMeter`'s
+    while on such a route. Tests: `gradeAt` in `follow_route_test`, the ROUTE header and
+    RIDE's choice on/off the route in `home_overlay_test` (mutation-checked), GUI
+    `integration_test/route_profile_test.dart` (a GPX with heights imported through the follow
+    menu, ridden with flat GPS heights: 8 % up, -4 % down, off the route the GPS's 0, back down
+    the hill -8). `tool/itest` turns desktop Linux off in its throwaway container: Flutter
+    otherwise downloaded the Linux engine every run, and that download stalled twice.
+  * **Wind arrow at the location dot** (0.26.0; 0.25.0 had a 56 dp widget at a fixed spot
+    below the top tiles — the rider asked for "a small arrow next to the current location
+    showing the wind speed instead"; switch `AppSettings.windArrow`, off by default — the
+    layers menu's "Wind arrow" and Settings → Appearance). Asked for because the tiles' arrows
+    only show while riding (they're relative to the direction of travel; standing they show
+    a compass word). `mapWindProvider` (`weather/presentation/map_wind.dart`, null while off —
+    then it doesn't watch the weather at all) → `MapWind` (where it blows **north up**,
+    `windArrowDegrees(from, 0)` — the map never rotates; colour `windColor` with a white
+    neutral; label "18 km/h") → `LivePositionMarker.wind`, set from `map_screen` with
+    `ref.listenManual` + `requestRepaint`, never a widget rebuild per fix. Drawn on the map
+    canvas with the dot (so it pans/zooms with it, the same size on screen at every zoom): a
+    24 px arrow turned where the wind blows, dark edge, the speed (12 px bold, dark edge)
+    further out; it isn't tappable (the credit and the tiles open the sheet).
+    **Where: beside the dot, off the lines** (0.26.1, `WindSpot` in `wind_spot.dart`, pure +
+    unit-tested). 0.26.0 put it on the dot's upwind side pointing at it, i.e. on the route
+    ahead in a headwind and on the track behind in a tailwind — the rider: "should always
+    [be] next to the dot so it does not overlap with the track and/or route". One of 8
+    places around the dot (screen bearings 0…315); each scored by how far the nearby
+    segments stay from the arrow's room (a circle) and the speed's (a capsule). The lines:
+    `LivePositionMarker.avoid` = the track and the route (both `MapLine`: `segmentsNear` in
+    absolute pixels, `lineVersion`; set in `map_screen` `_onRouteChanged`), plus, while
+    riding, the **way ahead** (a virtual segment along `MapWind.headingDegrees`, route or not
+    — it's the road to come). Kept where it is while still clear (no hopping); else the
+    first clear one beside the way (right, then left, then the diagonals behind, then
+    ahead); else the clearest. Re-chosen only when the dot's pixel, the zoom, a line's
+    version, the label or the heading's 45° bucket changes, not on every pan frame.
+    **Credit:** `WeatherCredit` ("Open-Meteo", the OSM credit's style, tap = the
+    weather sheet) left of the OSM credit while the arrow is on or the layout has TEMP/WIND
+    or POWER (0.28.0, it uses the wind), except while the radar's credit already names Open-Meteo (snow data in use). Tests:
+    `map_wind_test` (the colour scale — exact stops, monotonic; the provider: off = no
+    weather asked, north up whatever the heading, colours, mph; the credit's rule),
+    `wind_spot_test` (no lines → right of the way; on a road → beside it; a turn just ahead
+    → the other side; never ahead while riding; kept while clear; the speed's room counts;
+    the clearest in a tangle), `live_track_marker_test` (rendered with a real track and
+    route: into a headwind and with a tailwind beside the road, pointing the wind's way, the
+    speed further out; east–west road → below it), `headwindPart` in `wind_test` —
+    mutation-checked (choice ignoring the lines, the old upwind place); the switch
+    in `settings_screen_test`, the setting in `app_settings_test`, GUI `wind_test` (layers
+    menu → the dot's arrow points west in a 25 km/h easterly while the tile arrows turn with
+    the rider; red into it, green with it, neutral across; riding east it's south of the dot,
+    after turning north — the track now south — east; one request; the credit; off
+    again).
+  * **Heights from a terrain model instead of the GPS — tried, not adopted (2026-12).**
+    Copernicus GLO-30 (free licence, attribution; on AWS as 1° COGs, `copernicus-dem-30m`,
+    float32 Deflate + predictor 3, 1024 px tiles, ~41.5 MB a 1° tile; the 90 m one ~5 MB)
+    against the 54-ride commute reference above: heights within 1.8 m median / 4.6 m one in
+    ten, gradient over 150 m 1.3 / 4.6 % — no better than the live GPS window — and the worst
+    places are all the model being **higher** (up to +27 m): it's a **surface** model (trees,
+    buildings). Worth trying only with a **bare-earth** model (LiDAR DTMs: Bavaria's DGM1,
+    Austria's 10 m ALS DTM; compiled e.g. by "Sonny" as .hgt, which OpenAndroMaps uses, but
+    the licence for an app to redistribute is unclear). The vendored mapsforge has no
+    hillshading/.hgt code, so a model wouldn't come with the map either.
+  * Tests: unit (`GradeMeter`, the builder's speeds and `RideElevation` in `elevation_test`,
+    `profileSpeedBands` in `track_segments_test`), widget (AVG/MAX, TEMP/WIND and the RIDE header +
+    speed colours in `home_overlay_test`, incl. 320 px screens), GUI (`home_layout_test`: AVG/MAX
+    added, a 20 % hill then flat — GRADE 20 then 0, the profile in 18 km/h's colour;
+    `wind_test`: TEMP/WIND beside WIND, same request, same arrow). Not yet seen on a phone.
+
+* **Weather for rides** (0.27.0; `lib/core/weather/ride_weather.dart` pure + unit-tested,
+  `features/weather/application/ride_weather_providers.dart`, `tracks/presentation/widgets/
+  ride_weather_card.dart` + `ride_wind_marker.dart`). Asked for by the rider (wind and
+  temperature "recorded in the statistics", wind arrows along the track) — and the input the
+  planned power estimate needs. Opt-in: `AppSettings.rideWeather` (Settings → Data), off by
+  default, since it sends where and when every ride was.
+  * **Fetched after the ride, not sampled live**: works whatever tiles were on, for past rides
+    too, and gives the models' hourly values instead of the "current" ones. One request per ride:
+    `rideWeatherPlaces` = start, every 10 km, end (an end within 2.5 km of the last place takes
+    its spot; ≤ 12, a longer ride spreads them), as `WeatherPoint`s (0.02°, height to 10 m;
+    duplicate cells asked once); `rideWeatherHours` = the whole hours around the points' times
+    (`start_hour`/`end_hour`). 7 hourly variables (`OpenMeteoClient.pastVariables`, incl.
+    `wind_gusts_10m`, "preceding hour max" like precipitation → `WeatherAt.gustKmh` reads the
+    hour's entry). Rides that ended < 60 days ago (`RideWeatherController.recentFor`) go to the
+    forecast API (it surely has the last hours), older ones to the Historical Forecast API
+    (checked live 2026-12: both answer several places in one request and cover 2021 → this
+    morning). On the A33's ~840 rides (median 9 km) that's ~2700 places in all.
+  * **Stored raw, derived at display**: table `ride_weathers` (schema **v7**, `RideWeatherRow`,
+    `trackId` PK + FK cascade, `rideEndedAt`, `fetchedAt`, `data` = `RideWeather.toJson` or
+    null = "Open-Meteo has nothing"). **Not synced** (derived; each phone fetches its own) and
+    dropped by `purgeTrack`. `tracksNeedingWeather` = finished, live, unpurged rides with no row
+    or a row whose `rideEndedAt` differs from the ride's `endedAt` — so a **continued** ride is
+    fetched again, while "Recalculate ride distances" / "Clean GPS spikes" (no new hours) are
+    not. The summary (`RideWeatherSummary.of`: temperature min/avg/max over the ride's time,
+    wind mean + vector direction, max gust, rain = the hour's mm × time ridden in it, the share
+    of moving time with the wind against/across/behind/calm per `windSideOf` and the mean
+    `headwindPart`), the map arrows (`rideWindArrows`) and the picked point's weather all come
+    from `RideWeather.at(metres, time)`: blended between the two places around (wind as a
+    vector). The direction of travel per point (`rideHeadings`) is the live `TravelHeading`'s
+    rule (bearing from 25 m back within 30 s, only at ≥ 2 m/s).
+  * **When (`RideWeatherController`, listened from `main()` 20 s after launch):** only with the
+    setting on, the app in the foreground and **no ride recording**; newest ride first, woken by
+    every change to `tracks` (a stop, a continuation, sync, import); one request at a time, 3 s
+    apart, ≤ 600 places an hour (budgeted per place, like the radar snow — Open-Meteo doesn't
+    say how a multi-place request counts), 2 min after a failure; an HTTP 400
+    (`WeatherUnavailable.rejected`) stores "nothing" so the ride isn't asked again. Pacing is
+    `rideWeatherPacingProvider` (tests shorten it). Settings shows the count still waiting.
+  * **UI:** Stats tab: `RideWeatherCard` (or why there's none: off / on its way / no data);
+    Map tab: `RideWindArrowsMarker` — 16 px arrows (`paintMapWindArrow`, shared with the dot's
+    arrow) every ~70 screen px at whole multiples of a distance that halves per zoom step (so
+    zooming keeps every arrow), north up, `windColor` of the wind along the way there (white
+    across/standing), **12 px right of the way the rider went** (`offsetPx`; at the point where
+    they stood, on the track) — on the line they hid the speed colours, and on an out-and-back
+    the two ways' arrows (red one way, green the other) sat on top of each other;
+    `RideWindLegend` (coloured dots, not arrows — an arrow in the key would read as a
+    direction: "Wind ● against ● behind · Open-Meteo", CC BY next to the data) and a
+    `rideMapWind` button (in-memory) to hide them; the picked point's line adds
+    "· 11 °C · wind 20 km/h E". Ride details stay metric like the rest of that screen.
+  * Tests: unit (`ride_weather_test` — places, hours, JSON, blending, summary shares/rain/
+    temperature, arrows nesting, the request and a real two-place answer
+    `test/fixtures/open_meteo/past_two_points.json`, 400 vs 429/502; `ride_weather_controller_
+    test` — newest first, recent vs archive, off/background/recording, a ride stopped later,
+    offline retry, refused, no points, the budget, a continuation, purge/cascade;
+    `ride_wind_marker_test` — rendered: west-pointing, red out, green back, right of the way,
+    nesting on zoom; mutation-checked),
+    widget (`ride_weather_card_test`, the switch in `settings_screen_test`), GUI
+    `integration_test/ride_weather_test.dart` (switched on in Settings → the June ride from the
+    archive with its 0.02° places and heights; a ride recorded east then west → the forecast API
+    right after the stop; its Stats, its map's arrows/legend/button, the picked point's
+    weather). Widget tests that show `TrackDetailScreen` must stub `rideWeatherProvider` (a
+    drift `watch` inside `testWidgets` hangs). Seen on the emulator with the real API (a ride
+    over Monaco out and back: the card, the arrows either side of the track); not yet on a
+    phone. **An emulator ride along one exact latitude draws no track** on the ride map (the
+    start/finish dots and the wind arrows do; weather on or off) — give scripted `geo fix`
+    rides a metre or two of wander.
+
+* **Power estimate** (0.28.0; `lib/core/metrics/power_estimate.dart` + `ride_power.dart`,
+  `lib/core/models/bike_kind.dart`, pure + unit-tested; `lib/features/power/`). Asked for by
+  the rider: "given the wind, speed and gradient — and a possible bicycle and rider weight:
+  could we do a rough calculation for the watts". For riders without a power meter; a
+  meter's reading always wins where there is one.
+  * **Model** (Martin et al. 1998, `powerParts`): climbing m·g·sin(atan(grade))·v, rolling
+    Crr·m·g·cos·v, air ½ρ·CdA·(v+w)|v+w|·v (w = the headwind part along the way),
+    speeding up m·a·v; pedal power = max(0, sum) / 0.97 (`kDrivetrainEfficiency`) — the
+    legs never put in negative watts, so a descent reads 0. **The wind at the rider is
+    0.55 × the model's 10 m wind** (`kWindAtRider`, a log profile with 0.1 m roughness,
+    ~1.2 m up). Air density from the barometric height formula and the weather's
+    temperature (`airDensity`, 15 °C without one). Below 1 m/s (`kPowerMovingMps`) it's 0.
+  * **Bike kinds** (`BikeKind`, CdA m² / Crr of its usual tyres / typical kg): road
+    0.32 / 0.0045 / 9, gravel (drop bar) 0.35 / 0.0055 / 10 (the fallback,
+    `BikeKind.fallback`), trekking / fitness (flat bar) 0.42 / 0.007 / 14, mountain
+    0.45 / 0.009 / 14, city / upright 0.55 / 0.0075 / 17, e-bike 0.55 / 0.008 / 24 (rider
+    and motor together). Gravel and trekking were one kind until 0.30.0 ("Gravel /
+    trekking", 0.38 / 0.006 / 12, id `gravel`, the fallback so never written): it reads as
+    gravel. **Tyres** (0.30.0, `BikeTyre`, `BikeSettings.tyre`, null = the kind's typical):
+    the rolling resistance is the tyre's far more than the bike's — race 0.0035,
+    all-season 0.0045, gravel 0.0055, touring 0.008, knobbly 0.009, spikes 0.013. From
+    Bicycle Rolling Resistance's drum (GP 5000 S TR 28 0.0029, GP 5000 All Season TR 28
+    0.0037, G-One RS ~0.0047, Marathon ~0.0064 / Marathon Plus ~0.0076, a non-studded
+    winter tyre 0.0084) × 1.2 for real tarmac; studded tyres were never measured there, so
+    theirs is a guess above the winter tyre's. Read the estimate's values through
+    **`BikeSetup`** (`crr` / `cdaM2` / `bikeWeightKg`: the bike with the wheel set on it,
+    see "Wheel sets"), never `kind.crr` or the bike's own `BikeSettings`. A bike's own tyres
+    apply to all its rides without a wheel set (like kind and weight); for tyres that change
+    with the season, the rider uses wheel sets, which keep each ride's own. Per bike in `BikeSettings.kind` + `weightKg` + `tyre` (null = the
+    kind's typical, `effectiveWeightKg`), so they **sync with the bike settings**; JSON
+    writes `kind` only when not the fallback, `weight_kg` and `tyre` only when set. **The rider's weight is
+    local** (`AppSettings.riderWeightKg`, 75 kg default, 20-250) — it's the person's, not
+    the bike's. Edited in Settings → Bikes ("Your weight") and the bike's settings'
+    "Power estimate" section (`power_dialogs.dart`), or from the sheet.
+  * **Live** (`livePowerProvider`, autoDispose, alive while the POWER tile or its sheet
+    watches it): fed on every `rideMetricsProvider` change with the current speed, the
+    gradient shown (**the followed route's first**, `routeGradeProvider`, else
+    `RideMetrics.gradePercent`, which only exists while recording, else flat), the wind
+    along the way (`currentWeatherProvider` + `travelHeadingProvider`, which it keeps alive
+    — the same request as TEMP/WIND, so nothing new is sent), the active bike with the
+    wheel set on it now (`activeBikeSetupProvider`) and the rider. `LivePowerEstimator` averages the parts over 5 s; the acceleration is from the
+    speed ≥ 3 s back (only if 0.5-9 s old). The clock is `powerClockProvider` (the GUI test
+    runs it on the fixes' own time — it sends a second's fixes every 50 ms, which on the
+    wall clock read as a 2100 W sprint). `HomeTile.estPower` (id `est_power`, label POWER,
+    picker "Power (estimated)"): rounded to 5 W with "est.", the meter's reading with
+    "meter" while a power sensor reports. Tap → `PowerInfoSheet`: the parts in W (negatives
+    with "−"), the inputs in words, the rider's weight (editable) and the bike (opens its
+    settings), how rough it is (±20 % or more), the Open-Meteo link.
+  * **Per ride** (`ridePowerOf`, `RidePowerCard` on the Stats tab before the weather):
+    interval by interval over the saved points with the **ride's** bike and the wheel set
+    on it when the ride **ended** (`bikeSetupLookupProvider(id, at: endedAt)`), the gradient from its heights (`rideGrades`: centred
+    least squares over 150 m **or at least 15 fixes** (`kRideGradeMinFixes`), of heights
+    each the **median of five**; null under 60 % of the window or < 3 heights; ends filled
+    from the nearest), and with "Weather for rides" its wind along the way
+    (`RideWeather.at` + `rideHeadings`) and temperature. **Why the median and the 15
+    fixes** (0.29.0): the A33's July 2026 rides have a fix every 3 s and heights jumping
+    10-30 m between fixes; 150 m at 45 km/h held 3-4 of them and the fit read +5 % on a road
+    falling 6 % — a fast descent is a near-cancellation (air ~700 W vs gravity ~750 W at
+    50 km/h), so it became a 1000 W "climb": best minutes up to 960 W, a best 20 min of
+    818 W, ride averages up to 483 W. Speeds: **the median of five** (a glitch's fix or
+    two), then averaged over 5 samples, **the acceleration over 9**: GPS speeds jitter, and
+    over 5 the A33's rides spent a median 6.5 % of their work "speeding up", over 9 ~5 %
+    (their stops are in that). A gap > 10 s counts d/dt and no acceleration. **Shown as `MetricTile`s like the tab's other stats**
+    (0.33.0; `StatGrid`, `stat_grid.dart`, the tab's 2-column grid of 100 dp rows, shared):
+    "Avg power" + the best efforts, then "Work" kJ and "Food energy" kcal in a row of their
+    own, with a line on why they're about the same number (kcal = J / 0.24 / 4184: muscles
+    ~24 % efficient, 1 kcal = 4.184 kJ — the rider took 114 kJ = 114 kcal for a bug), then
+    the shares (air / climbing / rolling / speeding up) and what it used. Until 0.32 it was
+    sentences in a card ("~185 W on average while moving", "114 kJ of work — about 114 kcal
+    burnt"), which read as a different kind of stat. **A meter's numbers are only in the
+    grid above** — "Avg power (meter)" (`rideAvgPowerTile`, `meteredAvgWatts` over the
+    moving time if ≥ half the moving points have a reading, else the plain mean) and "Max
+    power (meter)"; the card's meter line, a second average of the same meter, is gone.
+    **Too fast for anyone** (`kMaxHumanWatts` 1500 W): such intervals are left out
+    (`tooFastSeconds`) **with the 4 each way** the speed averaging carried some of it into
+    (a 3 s glitch at 126 km/h otherwise added 20 W to the best minute); a ride is
+    `plausible` only with ≤ 20 % of its time too fast and an average ≤ 45 km/h
+    (`kMaxRideAvgMps`), else the card says "a car or a train?".
+    **Best efforts** (0.29.0, `RidePower.best`, `bestAverageWatts`): the best average over
+    1, 5 and 20 min (`kBestEffortSeconds`, those that fit) over the **moving time**, like
+    the average — a stop doesn't end an effort, coasting is 0 W, too-fast time isn't in
+    it. Exact wherever the window falls (the energy is piecewise linear in the window's
+    start, so the maximum is where its start or end meets a sample; two pointer passes,
+    O(n)). Nothing shorter than a minute: over seconds the estimate is GPS noise; over a
+    minute the speeding-up work is the kinetic energy's change between the window's ends
+    and climbing's the height gained. **A meter's maximum** (`meteredMaxWatts`) is real:
+    a "Max power (meter)" tile (`rideMaxPowerTile`) in the stats grid beside "Avg power
+    (meter)". Replayed over the A33 backup's ~400 rides > 5 km
+    (gravel, 75 + 12 kg, no weather): average median 189 W (one in ten < 139, > 235, max
+    299); best 1 / 5 / 20 min medians 308 / 243 / 228 W, maxima 625 / 513 / 355 W (the
+    513 is a real 5 min at 48 km/h on the flat — in still air, since the backup has no
+    weather); only the car ride (80 km/h, 12 % too fast) flagged, the bike rides ≤ 7 %
+    too fast. 4 ms warm for the largest (6186 points) on the dev PC, so it runs on the
+    main thread, made again only when the points or (weather, rider, kind, bike kg)
+    change. **Re-run such a replay after touching the ride estimate** — the descents'
+    phantom climbs only showed on real sparse rides.
+  * Tests: unit (`power_estimate_test`, `ride_power_test` incl. seeded speed jitter, a car,
+    glitches over and under the limit, sparse fixes with jumping / noisy heights and a fast
+    descent on them, best efforts — exact against a fine brute force, between sparse
+    samples, a climb, a stop mid-effort; `live_power_test` — the wind's sign, the route's gradient first, the
+    temperature; the kind/weight in `bike_settings_test`, the rider's in
+    `app_settings_test`), widget (`power_info_sheet_test`, `ride_power_card_test`, the
+    POWER group in `home_overlay_test`, the credit in `map_wind_test`, the dialogs in
+    `settings_screen_test` / `bike_settings_screen_test`, the meter's Max power tile in
+    `tracks_screen_test`) — mutation-checked (12 in 0.28.0, 13 more in 0.29.0, e.g. the
+    10 m wind at the rider, the GPS gradient before the route's, the active bike for a past
+    ride, no too-fast limit, windows only from a sample, stops counted, no height median,
+    150 m however few fixes); GUI `integration_test/power_test.dart` (weights and a road
+    bike set in Settings, POWER added in the editor, up 5 % into a 25 km/h easterly = the
+    model's watts ±12, the sheet, down with it 0 W, the ride's card with its best minute). Seen on the emulator
+    with the real API (Monaco: 415 W up 5 % at 25 km/h, 80 + 9 kg, road; the sheet; the
+    card); not yet on a phone.
+
+* **Gradient from the phone's motion sensors** (0.34.0; `lib/core/motion/` pure +
+  unit-tested, `lib/features/motion/`). Asked for by the rider ("there's a built-in app
+  'Wasserwaage', so why wouldn't it be possible to detect the gradient?") to make the power
+  estimate better than the GPS heights' 1-2 % (~60 W at 25 km/h); the turned-round
+  calibration was the rider's idea.
+  * **Native `cycle/motion` EventChannel** (`MainActivity.kt` SensorManager
+    `TYPE_ACCELEROMETER` + `TYPE_GYROSCOPE` at 20 ms; `MotionEvents` in `AppDelegate.swift`,
+    Core Motion device motion at 50 Hz): one mean a second, `[timeMs, accelCount, ax, ay,
+    az, gyroCount, gx, gy, gz]` in **Android's convention** (specific force in m/s², lying
+    still face up = (0, 0, +9.81); iOS sends −(gravity + userAcceleration) × g; rad/s; device
+    axes x right, y top, z out of the screen on both). Runs **only while Dart listens and
+    the app is in the foreground** (onResume/onPause, didBecomeActive/willResignActive); no
+    permission on either. No accelerometer → a stream error. `NativeMotionService` keeps
+    **one** `receiveBroadcastStream` for every listener (a second would replace the native
+    sink). iOS is unverified until tried on the iPhone; on Android check with
+    `adb emu sensor set acceleration x:y:z` and `dumpsys sensorservice` (the listeners gone
+    in the background).
+  * **Calibration** (`MountCalibration.fromReadings`, per bike, **local prefs**
+    `motion.calibrations`, not synced — each phone sits differently and has its own
+    sensor): two still readings (`StillReading`: 3 s within 8 % of g, no turning) with the
+    bike turned round between them, wheels on each other's spots. The floor's slope changes
+    sign, the phone's tilt doesn't: up = their mean, floor slope = half the difference (any
+    floor). Left = minus the phone's x edge square to up (portrait-locked app, phone facing
+    the rider), forward = left × up. A roll or the bars turned a little is second order.
+    Refused: a phone on its side (|x·up| > 0.7), moving, readings > 20 % apart. UI:
+    `/bike-profiles/:id/mount` (`MountCalibrationScreen`), the bike settings' "Gradient from
+    the phone" row (`MountCalibrationTile`, key `bikeMountTile`) under Power estimate.
+    Recalibrating keeps the learned zero (σ doubled).
+  * **Live** (`MotionTracker`, `motionTrackingProvider`, listened from `main()`; lazy: without
+    a calibration for the active bike it touches nothing — not the foreground, recording or
+    GPS — so plain unit tests that build POWER or the ride controller are unaffected; the
+    ride controller hands it each fix, `addFix`). Forward force F = f·forward = speeding up +
+    g·(slope + zero error). **Mounted check:** gravity > 35° from the bike's up for 3 s =
+    out of the mount (reading null, the GPS/route gradient used), < 20° for 5 s = back; a
+    second over 0.6-1.4 g or > 0.3 g sideways is skipped (a kerb). **Slope measured** = the
+    mean F over 4 s less the speed's change over the same 4 s (the GPS speed lags ~1 s; a
+    2 m/s² stop would read 20 %). **With a gyroscope** a complementary filter (gain 0.25/s)
+    follows the pitch in between and learns the gyro's drift (PI, critically damped,
+    ±0.02 rad/s). **The pitch is the rotation about the level axis**, not the bike's left
+    axis: leaning into a bend tips the left axis, and yaw × sin(lean) read as 7 rad of
+    pitch a minute; lean and turn rate are solved together (balanced: tan lean = v·r/g, 3
+    rounds). Without a gyro a 3 s low-pass. Shown gradient whole %, 0.6 % hysteresis.
+  * **The zero error** (rider squashing tyres/fork: up to ~1°, i.e. ~1.7 %): `OffsetFit` —
+    the height the forces add up (∫F/g ds − Δv²/2g) drifts from the GPS heights by the
+    zero per metre; least-squares slope over the distance, a separate intercept per run
+    (a run ends with the phone out of its mount or a gap > 3 s), σ = 8 m / √Σ L²; only
+    fixes ≥ 2 m/s, `isAccurateEnough`. Combined inverse-variance with the bike's learned zero
+    (`combineOffsets`, never surer than 0.2 %); after each ride
+    (`MountCalibrationsController.learn`, from the recording listener) it's kept — unless
+    the bike was recalibrated meanwhile (`at` differs).
+  * **Order: motion → route → GPS** for GRADE (RIDE profile) and POWER
+    (`PowerInputs.gradeSource`, the sheet names it). With motion, POWER's speeding up is
+    F − g·sin(slope) at once (`PowerInputs.forwardMps2`), and POWER also recomputes on each
+    motion second (before a ride at a steady speed the metrics don't change).
+  * **Per point: `TrackPoints.motionForward`** (schema **v8**, idempotent add), raw F (no
+    zero taken off) averaged over the seconds since the previous point (≤ 5), mm/s²
+    rounded; null out of the mount / not set up. **Synced** as `RidePoint` field 9 (older
+    apps read the first nine), kept by backup import. `ridePowerOf(motionForward:,
+    motionPrior:)` → `rideMotionForces`: median of five then mean of five (a single-second
+    step reads as a knock — fine for real rides, where speed changes take seconds), the
+    zero fitted against the ride's median heights with the bike's learned zero as prior
+    (only if calibrated before the ride); those intervals take slope = (F − the calmed GPS
+    acceleration)/g. `RidePower.withMotion`/`motionOffset`; the card says "gradient from
+    the phone's motion sensors (their zero checked against the GPS heights)".
+  * Tests: unit (`mount_calibration_test` — axes, any floor, roll/bars, refusals, JSON,
+    `StillReading`, `combineOffsets`; `motion_tracker_test` with `test/support/motion_sim.dart`
+    (a phone at a tilt on a bike: hills, braking with a GPS second late, a leaning bend,
+    gyro drift, tyre squash found against 3 m-noisy heights, out of / back in the mount, a
+    kerb, gaps; `OffsetFit` runs); `ride_power_test` "motion sensors" (no heights, jumping
+    heights, the zero fitted, out of the mount); `motion_providers_test` (no bike set up =
+    no sensors, foreground/background, POWER from motion, points saved + the zero learned
+    after a ride, recalibration, the store); the v8 migration, sync field, backup), widget
+    (`mount_calibration_screen_test` — the flow, a jolt, refused readings, no sensors,
+    remove, the bike settings' row; GRADE's order in `home_overlay_test`; the sheet; the
+    ride card), GUI `integration_test/motion_test.dart` (calibrated in Settings with a fake
+    sensor on a 3 % floor, a 6 % hill with height-less fixes: GRADE 6 and POWER = the
+    model ±15, the sheet, out of the mount "—", back 6, the points' forces, the card). Not
+    yet on a phone: check on the A33 (accelerometer + gyro, no barometer) and the iPhone.
 
 ## Known gotchas
 

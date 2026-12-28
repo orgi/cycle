@@ -10,8 +10,10 @@ import 'package:cycle/features/places/application/ride_places_providers.dart';
 import 'package:cycle/features/settings/application/bike_profile_providers.dart';
 import 'package:cycle/features/settings/application/settings_providers.dart';
 import 'package:cycle/features/settings/presentation/settings_screen.dart';
+import 'package:cycle/features/weather/application/ride_weather_providers.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,6 +35,10 @@ void main() {
     await tester.pumpAndSettle();
 
     // Switch to imperial.
+    await tester.scrollUntilVisible(
+        find.byKey(const Key('unitsImperial')), 200);
+    await tester.ensureVisible(find.byKey(const Key('unitsImperial')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('unitsImperial')));
     await tester.pumpAndSettle();
     expect((await store.load()).units, UnitSystem.imperial);
@@ -162,6 +168,116 @@ void main() {
     });
   });
 
+  testWidgets('the rain radar switch turns the map overlay on and off',
+      (tester) async {
+    final store = FakeSettingsStore();
+    await pumpSettings(tester, store);
+    final radar = find.byKey(const Key('radarOverlaySwitch'));
+    await tester.scrollUntilVisible(radar, 200);
+    expect(tester.widget<SwitchListTile>(radar).value, isFalse);
+    await tester.tap(radar);
+    await tester.pumpAndSettle();
+    expect((await store.load()).radarOverlay, isTrue);
+    await tester.tap(radar);
+    await tester.pumpAndSettle();
+    expect((await store.load()).radarOverlay, isFalse);
+  });
+
+  testWidgets('snow on the radar: on by default, only with the radar on',
+      (tester) async {
+    final store = FakeSettingsStore();
+    await pumpSettings(tester, store);
+    final snow = find.byKey(const Key('radarSnowSwitch'));
+    await tester.scrollUntilVisible(snow, 200);
+    expect(tester.widget<SwitchListTile>(snow).value, isTrue);
+    expect(tester.widget<SwitchListTile>(snow).onChanged, isNull);
+    expect(find.descendant(of: snow, matching: find.textContaining('Open-Meteo')),
+        findsOneWidget);
+    await tester.tap(find.byKey(const Key('radarOverlaySwitch')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(snow).onChanged, isNotNull);
+    await tester.tap(snow);
+    await tester.pumpAndSettle();
+    expect((await store.load()).radarSnow, isFalse);
+  });
+
+  testWidgets('the wind arrow switch: off by default, says what is sent',
+      (tester) async {
+    final store = FakeSettingsStore();
+    await pumpSettings(tester, store);
+    final wind = find.byKey(const Key('windArrowSwitch'));
+    await tester.scrollUntilVisible(wind, 200);
+    await tester.ensureVisible(wind);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(wind).value, isFalse);
+    expect(find.descendant(of: wind, matching: find.textContaining('Open-Meteo')),
+        findsOneWidget);
+    await tester.tap(wind);
+    await tester.pumpAndSettle();
+    expect((await store.load()).windArrow, isTrue);
+  });
+
+  testWidgets('weather for rides: off by default, says what is sent and how '
+      'far the past rides have got', (tester) async {
+    final store = FakeSettingsStore();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsStoreProvider.overrideWithValue(store),
+          bikeProfilesStoreProvider.overrideWithValue(FakeBikeProfilesStore()),
+          rideWeatherControllerProvider.overrideWith(_TwelveWaiting.new),
+        ],
+        child: const MaterialApp(home: SettingsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final tile = find.byKey(const Key('rideWeatherSwitch'));
+    await tester.scrollUntilVisible(tile, 200);
+    await tester.ensureVisible(tile); // wholly, so a tap hits it
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(tile).value, isFalse);
+    expect(
+        find.descendant(
+            of: tile, matching: find.textContaining("Sends each ride's places")),
+        findsOneWidget);
+    expect(find.textContaining('still to get'), findsNothing);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect((await store.load()).rideWeather, isTrue);
+    expect(
+        find.descendant(
+            of: tile,
+            matching: find.textContaining(
+                '12 rides still to get their weather (while Radl is open)')),
+        findsOneWidget);
+  });
+
+  testWidgets('your weight, for the power estimate: 75 kg until set',
+      (tester) async {
+    final store = FakeSettingsStore();
+    await pumpSettings(tester, store);
+    final tile = find.byKey(const Key('riderWeightTile'));
+    await tester.scrollUntilVisible(tile, 200);
+    await tester.ensureVisible(tile);
+    await tester.pumpAndSettle();
+    expect(
+        find.descendant(
+            of: tile,
+            matching: find.text(
+                "75 kg — for the POWER tile's estimate, with the bike's")),
+        findsOneWidget);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('riderWeightField')), '81');
+    await tester.tap(find.byKey(const Key('riderWeightFieldSave')));
+    await tester.pumpAndSettle();
+    expect((await store.load()).riderWeightKg, 81);
+    expect(
+        find.descendant(
+            of: tile, matching: find.textContaining('81 kg — for the POWER')),
+        findsOneWidget);
+  });
+
   testWidgets('About shows the app name Radl and the version', (tester) async {
     await pumpSettings(tester, FakeSettingsStore());
     final about = find.byKey(const Key('appVersionTile'));
@@ -176,6 +292,114 @@ void main() {
         find.descendant(
             of: osm, matching: find.textContaining('© OpenStreetMap contributors')),
         findsOneWidget);
+    // The radars' CC BY credits: source, licence, and that Radl changed it.
+    final radar = find.byKey(const Key('radarCreditTile'));
+    await tester.scrollUntilVisible(radar, 300);
+    expect(
+        find.descendant(
+            of: radar, matching: find.textContaining('Deutscher Wetterdienst')),
+        findsOneWidget);
+    expect(find.descendant(of: radar, matching: find.textContaining('CC BY 4.0')),
+        findsOneWidget);
+    expect(find.descendant(of: radar, matching: find.textContaining('Smoothed')),
+        findsOneWidget);
+    final opera = find.byKey(const Key('radarOperaCreditTile'));
+    await tester.scrollUntilVisible(opera, 300);
+    expect(find.descendant(of: opera, matching: find.textContaining('EUMETNET')),
+        findsOneWidget);
+    expect(find.descendant(of: opera, matching: find.textContaining('CC BY 4.0')),
+        findsOneWidget);
+    expect(
+        find.descendant(of: radar, matching: find.textContaining('recoloured')),
+        findsOneWidget);
+    // The TEMP tile's weather (CC BY too).
+    final weather = find.byKey(const Key('weatherCreditTile'));
+    await tester.scrollUntilVisible(weather, 300);
+    expect(
+        find.descendant(
+            of: weather, matching: find.text('Weather data by Open-Meteo.com')),
+        findsOneWidget);
+    expect(
+        find.descendant(of: weather, matching: find.textContaining('CC BY 4.0')),
+        findsOneWidget);
+  });
+
+  group('About links to the GitHub page', () {
+    const channel = MethodChannel('cycle/oauth');
+
+    /// Answers the native `openUrl` and records what it was asked to open.
+    List<String> catchOpenedUrls(WidgetTester tester) {
+      final opened = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,
+          (call) async {
+        if (call.method == 'openUrl') opened.add(call.arguments as String);
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null));
+      return opened;
+    }
+
+    testWidgets('"Questions, ideas, problems" opens the issues page',
+        (tester) async {
+      final opened = catchOpenedUrls(tester);
+      await pumpSettings(tester, FakeSettingsStore());
+      final tile = find.byKey(const Key('feedbackTile'));
+      await tester.scrollUntilVisible(tile, 300);
+      expect(
+          find.descendant(
+              of: tile, matching: find.text('Questions, ideas, problems')),
+          findsOneWidget);
+      expect(
+          find.descendant(
+              of: tile, matching: find.textContaining('Problem, Idea or Question')),
+          findsOneWidget);
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(opened, ['https://github.com/orgi/cycle/issues']);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('"Source code" opens the repository, named with its licence',
+        (tester) async {
+      final opened = catchOpenedUrls(tester);
+      await pumpSettings(tester, FakeSettingsStore());
+      final tile = find.byKey(const Key('sourceCodeTile'));
+      await tester.scrollUntilVisible(tile, 300);
+      await tester.ensureVisible(tile);
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: tile, matching: find.textContaining('GPL')),
+          findsOneWidget);
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(opened, ['https://github.com/orgi/cycle']);
+    });
+
+    testWidgets('no browser: the address is shown instead', (tester) async {
+      // What MainActivity answers when no app takes ACTION_VIEW (and iOS when
+      // UIApplication.open fails).
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,
+          (call) async => throw PlatformException(code: 'open_failed'));
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null));
+      await pumpSettings(tester, FakeSettingsStore());
+      final tile = find.byKey(const Key('feedbackTile'));
+      await tester.scrollUntilVisible(tile, 300);
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(find.text('No browser to open github.com/orgi/cycle/issues'),
+          findsOneWidget);
+    });
+
+    testWidgets('no donation link or button in the app (store rules)',
+        (tester) async {
+      await pumpSettings(tester, FakeSettingsStore());
+      await tester.scrollUntilVisible(
+          find.byKey(const Key('weatherCreditTile')), 300);
+      for (final word in ['Donat', 'Sponsor', 'Tip', 'Support Radl']) {
+        expect(find.textContaining(word), findsNothing, reason: word);
+      }
+    });
   });
 
   testWidgets(
@@ -458,4 +682,9 @@ class _FakeHealth implements AppleHealthService {
 
   @override
   Future<void> saveRide(HealthRide ride) async {}
+}
+
+class _TwelveWaiting extends RideWeatherController {
+  @override
+  RideWeatherStatus build() => const RideWeatherStatus(waiting: 12);
 }

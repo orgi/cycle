@@ -47,6 +47,7 @@ RideDoc doc({
                 longitude: 11,
                 heartRate: 140,
                 speedFromSensor: true,
+                motionForward: 0.25,
               ),
         ],
       ),
@@ -162,11 +163,30 @@ void main() {
     expect(back.geometry.points, hasLength(3));
     expect(back.geometry.points!.first.heartRate, 140);
     expect(back.geometry.points!.first.speedFromSensor, isTrue);
+    expect(back.geometry.points!.first.motionForward, 0.25);
     expect(back.key, _start.millisecondsSinceEpoch ~/ 1000);
   });
 
   test('a file from a newer format version is rejected, not misread', () {
     final j = doc().toJson()..['v'] = 99;
     expect(() => RideDoc.fromJson(j), throwsFormatException);
+  });
+
+  test('a point from an older app (nine fields) has no motion value; an '
+      'older app reading ours finds its nine first', () {
+    final old = RidePoint.fromJson(
+        [1780000000000, 47.0, 11.0, 500.0, 5.0, 140, 80.0, null, false]);
+    expect(old.motionForward, isNull);
+    expect(old.speedFromSensor, isFalse);
+    final ours = RidePoint(
+      time: DateTime.fromMillisecondsSinceEpoch(1780000000000),
+      latitude: 47,
+      longitude: 11,
+      speedFromSensor: true,
+      motionForward: -0.5,
+    ).toJson();
+    expect(ours, hasLength(10));
+    expect(ours[8], isTrue);
+    expect(RidePoint.fromJson(ours).motionForward, -0.5);
   });
 }

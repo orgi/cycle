@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../db/database.dart';
 import '../models/chain_log.dart';
+import '../models/wheel_log.dart';
 import '../sensors/sensor_catalog.dart';
 import '../services/backup_service.dart';
 import '../services/bike_profiles/bike_profiles_state.dart';
@@ -82,6 +83,8 @@ class SyncService {
     Future<void> Function(SensorCatalog)? saveSensors,
     Future<ChainLog> Function()? loadChains,
     Future<void> Function(ChainLog)? saveChains,
+    Future<WheelLog> Function()? loadWheels,
+    Future<void> Function(WheelLog)? saveWheels,
     WebDavClientFactory? clientFactory,
     this.probeTimeout = const Duration(seconds: 3),
   })  : _db = db,
@@ -90,6 +93,8 @@ class SyncService {
         saveSensors = saveSensors ?? ((_) async {}),
         loadChains = loadChains ?? (() async => ChainLog.empty),
         saveChains = saveChains ?? ((_) async {}),
+        loadWheels = loadWheels ?? (() async => WheelLog.empty),
+        saveWheels = saveWheels ?? ((_) async {}),
         _clientFactory = clientFactory ?? _defaultClient;
 
   // The app's former name. Kept on purpose: renaming the folder would split
@@ -116,6 +121,11 @@ class SyncService {
   /// The bikes' chains and waxing log, synced inside the profiles file.
   final Future<ChainLog> Function() loadChains;
   final Future<void> Function(ChainLog) saveChains;
+
+  /// The bikes' wheel sets and their switches, synced inside the profiles
+  /// file too.
+  final Future<WheelLog> Function() loadWheels;
+  final Future<void> Function(WheelLog) saveWheels;
   final WebDavClientFactory _clientFactory;
   final Duration probeTimeout;
 
@@ -353,7 +363,9 @@ class SyncService {
     final localState = await loadProfiles();
     final localSensors = await loadSensors();
     final localChains = await loadChains();
-    var mine = ProfilesDoc.of(localState, localSensors, localChains);
+    final localWheels = await loadWheels();
+    var mine =
+        ProfilesDoc.of(localState, localSensors, localChains, localWheels);
     final others = remote.entries.where((e) => e.key != ownName).map((e) => e.value);
 
     // A fresh install's untouched "Bike 1" would otherwise sit next to the
@@ -369,7 +381,8 @@ class SyncService {
           profiles: const {},
           deleted: const {},
           sensors: localSensors,
-          chains: localChains);
+          chains: localChains,
+          wheels: localWheels);
     }
 
     var merged = mine;
@@ -380,6 +393,7 @@ class SyncService {
     if (next != localState && next.profiles.isNotEmpty) await saveProfiles(next);
     if (merged.sensors != localSensors) await saveSensors(merged.sensors);
     if (merged.chains != localChains) await saveChains(merged.chains);
+    if (merged.wheels != localWheels) await saveWheels(merged.wheels);
     if (remote[ownName]?.signature != merged.signature) {
       await client.put('$_profilesDir/$ownName', merged.encode(),
           contentType: 'application/json');

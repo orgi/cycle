@@ -1,0 +1,4 @@
+# The "Sponsor" button on the repository page. It only shows once Sponsorships is ticked
+# in the repository's Settings → General → Features (after GitHub Sponsors approves the
+# profile). Donations stay outside the app: see "Store release & monetisation" in CLAUDE.md.
+github: orgi

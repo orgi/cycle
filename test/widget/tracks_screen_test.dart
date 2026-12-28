@@ -10,6 +10,8 @@ import 'package:cycle/features/tracks/application/track_providers.dart';
 import 'package:cycle/features/tracks/presentation/track_detail_screen.dart';
 import 'package:cycle/features/tracks/presentation/tracks_screen.dart';
 import 'package:cycle/features/tracks/presentation/widgets/ride_map.dart';
+import 'package:cycle/features/settings/application/settings_providers.dart';
+import 'package:cycle/features/weather/application/ride_weather_providers.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
@@ -110,6 +112,9 @@ void main() {
           appDatabaseProvider.overrideWithValue(db),
           trackProvider(id).overrideWith((ref) => track),
           trackPointsProvider(id).overrideWith((ref) => points),
+          rideWeatherProvider(id)
+              .overrideWith((ref) => Stream.value(RideWeatherEntry.missing)),
+          settingsStoreProvider.overrideWithValue(FakeSettingsStore()),
           // The real offline map can't load in a host widget test; error fast
           // so RideMap shows its placeholder instead of spawning an isolate.
           rideMapProvider.overrideWith((ref) async =>
@@ -132,6 +137,7 @@ void main() {
     expect(find.text('0:30:00'), findsOneWidget); // duration
     expect(find.byType(RideMap), findsNothing);
     expect(find.byKey(const Key('rideTabElevation')), findsNothing);
+    expect(find.byKey(const Key('rideMaxPowerTile')), findsNothing); // no meter
 
     // A sideways drag doesn't switch tabs (it would steal the map's pans).
     await tester.fling(find.text('12.00'), const Offset(-600, 0), 2000);
@@ -153,6 +159,44 @@ void main() {
         tester.getSize(find.byKey(const Key('rideElevationChart'))).height;
     expect(chartHeight, lessThan(mapHeight / 3.5));
     expect(chartHeight, greaterThan(mapHeight / 6));
+  });
+
+  testWidgets('a ride with a power meter: its average and highest reading '
+      'among the stats', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final start = DateTime.utc(2026, 6, 1, 8);
+    final id = await db.createTrack(start, name: 'Sprint');
+    // Then stopped, the meter reading 0: not in the average (over the
+    // moving time, like the estimate's and the average speed).
+    for (final (i, (w, v)) in [(150, 7.0), (420, 7.0), (200, 7.0), (0, 0.0)]
+        .indexed) {
+      await db.addPoint(TrackPointsCompanion.insert(
+          trackId: id,
+          time: start.add(Duration(seconds: i)),
+          latitude: 43.0,
+          longitude: 7.0 + i * 0.0001,
+          speedMps: Value(v),
+          power: Value(w)));
+    }
+    await db.finalizeTrack(id,
+        endedAt: start.add(const Duration(seconds: 2)),
+        distanceMeters: 16,
+        durationSeconds: 2,
+        avgSpeedMps: 7,
+        maxSpeedMps: 7);
+    await pumpDetail(tester, db, id);
+    // The meter's, named so beside the estimate's tiles further down.
+    final avg = find.byKey(const Key('rideAvgPowerTile'));
+    expect(find.descendant(of: avg, matching: find.text('AVG POWER (METER)')),
+        findsOneWidget); // the tiles' capitals
+    expect(find.descendant(of: avg, matching: find.text('257')),
+        findsOneWidget); // (150 + 420 + 200) / 3, the stop left out
+    final max = find.byKey(const Key('rideMaxPowerTile'));
+    expect(find.descendant(of: max, matching: find.text('MAX POWER (METER)')),
+        findsOneWidget);
+    expect(find.descendant(of: max, matching: find.text('420')),
+        findsOneWidget);
   });
 
   testWidgets('a point picked on the profile shows on the map, one tapped on '
@@ -245,6 +289,9 @@ void main() {
               .overrideWithValue(FakeBikeProfilesStore(seeded)),
           rideMapProvider.overrideWith((ref) async =>
               throw StateError('no offline map in widget test')),
+          rideWeatherProvider(id)
+              .overrideWith((ref) => Stream.value(RideWeatherEntry.missing)),
+          settingsStoreProvider.overrideWithValue(FakeSettingsStore()),
         ],
         child: MaterialApp(home: TrackDetailScreen(trackId: id)),
       ),

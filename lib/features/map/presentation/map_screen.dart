@@ -9,12 +9,14 @@ import 'package:mapsforge_flutter/mapsforge.dart';
 import 'package:mapsforge_flutter/marker.dart';
 import 'package:mapsforge_flutter_core/model.dart';
 
+import '../../../core/metrics/wheel_sets.dart';
 import '../../../core/models/geo_sample.dart';
 import '../../../core/models/home_layout.dart';
 import '../../../core/sensors/gatt.dart';
 import '../../../core/sensors/sensor_visibility.dart';
 import '../../../core/services/bike_profiles/bike_profiles_state.dart';
 import '../../../core/services/route_import_service.dart';
+import '../../../core/sync/profile_sync.dart';
 import '../../../core/theme.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/utils/geo.dart';
@@ -28,8 +30,17 @@ import '../../dashboard/application/keep_screen_on_providers.dart';
 import '../../dashboard/application/ride_providers.dart';
 import '../../dashboard/presentation/ride_notice_presenter.dart';
 import '../../places/application/ride_places_providers.dart';
+import '../../radar/application/radar_providers.dart';
+import '../../radar/presentation/radar_credit.dart';
+import '../../radar/presentation/radar_forecast_bar.dart';
+import '../../radar/presentation/radar_overlay.dart';
 import '../../tracks/application/oruxmaps_import_service.dart';
+import '../../weather/presentation/map_wind.dart';
+import '../../weather/presentation/route_weather_sheet.dart';
+import '../../weather/presentation/weather_info_sheet.dart';
+import '../../weather/presentation/weather_credit.dart';
 import '../../tracks/application/oruxmaps_providers.dart';
+import '../../power/presentation/power_info_sheet.dart';
 import '../../routing/application/follow_route_providers.dart';
 import '../../routing/domain/follow_route.dart';
 import '../../routing/domain/gpx_route_parser.dart';
@@ -41,6 +52,8 @@ import '../../settings/application/settings_providers.dart';
 import '../../settings/presentation/widgets/bike_color_dot.dart';
 import '../../settings/presentation/widgets/bike_profile_picker.dart';
 import '../../tracks/application/track_providers.dart';
+import '../../wheels/application/wheel_providers.dart';
+import '../../wheels/presentation/wheels_screen.dart';
 import '../application/home_layout_providers.dart';
 import '../application/map_providers.dart';
 import '../application/map_render_service.dart';
@@ -76,7 +89,19 @@ class _MapScreenState extends ConsumerState<MapScreen>
   late final LivePositionMarker _me = LivePositionMarker(
     fillColor: _accents.me,
     strokeColor: _accents.meStroke,
+    haloColor: _dotHalo(ref.read(settingsProvider).radarOverlay),
   );
+
+  /// The location dot, for the GUI tests: it's drawn on the map's canvas,
+  /// not a widget they can find.
+  @visibleForTesting
+  LivePositionMarker get locationDot => _me;
+
+  /// A dark ring around the location dot while the rain radar is on: its
+  /// light blue is close to the dark style's cyan dot, and its bright colours
+  /// to the dot's white edge.
+  static int _dotHalo(bool radar) => radar ? 0xFF000000 : 0;
+
   CircleMarker? _ghostMarker;
   // The followed route (a custom dashed-arrow marker, pixel-spaced + correctly
   // rotated).
@@ -112,6 +137,13 @@ class _MapScreenState extends ConsumerState<MapScreen>
       ..addMarker(_track)
       ..addMarker(_me)
       ..topMarkers = [_track, _me];
+    _me.avoid = [_track];
+    // The wind arrow beside the dot (layers menu): redrawn in place, like
+    // the dot, never a widget rebuild per fix.
+    ref.listenManual(mapWindProvider, (_, wind) {
+      _me.wind = wind;
+      _markers.requestRepaint();
+    }, fireImmediately: true);
     _seedFromCurrentRecording();
     // Pick up a GPX / ride-backup / OruxMaps db / map install link the app was
     // opened/shared with.
@@ -498,6 +530,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
         model.setPosition(MapPosition(start.latitude, start.longitude, 16));
       }
     }
+    // The wind arrow beside the dot keeps off the track and the route.
+    _me.avoid = [_track, ?_routeArrowsMarker];
     _markers.requestRepaint();
   }
 
@@ -537,6 +571,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
     // Bottom stats with the OpenStreetMap credit below them, clear of the
     // system bar (see osmCreditLayout). Rides start and stop on the TIME tile
     // (see HomeOverlay); there is no Start/Stop button below.
+    // Only whether the rain forecast's bar is open (not its every step).
+    final forecastOpen = ref.watch(
+      radarControllerProvider.select((s) => s.forecastMinutes != null),
+    );
     final bottomLayout = osmCreditLayout(
       inset: MediaQuery.of(context).viewPadding.bottom,
       insetIsSeeThrough: defaultTargetPlatform == TargetPlatform.iOS,
@@ -554,10 +592,14 @@ class _MapScreenState extends ConsumerState<MapScreen>
     ref.listen(rideNoticeProvider, (_, notice) {
       if (notice != null) _notices.show(ScaffoldMessenger.of(context), notice);
     });
-    // The chain reminder stays until dismissed — or the next ride starts.
+    // The chain reminder stays until dismissed — or the next ride starts;
+    // so does the rain forecast's bar (it covers the bottom tiles).
     ref.listen(recordingProvider, (was, recording) {
       if (recording && was != true) {
         _notices.dismissReminder(ScaffoldMessenger.of(context));
+        if (ref.read(radarControllerProvider).forecastMinutes != null) {
+          ref.read(radarControllerProvider.notifier).closeForecast();
+        }
       }
     });
     // The first hold of a stop by the hand over the screen: how long the
@@ -661,6 +703,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
       });
     });
 
+    ref.listen(settingsProvider.select((s) => s.radarOverlay), (_, radar) {
+      _me.haloColor = _dotHalo(radar);
+      _markers.requestRepaint();
+    });
+
     // Recolour the overlays when the colour scheme changes (the map itself
     // reloads with the new render theme via activeMapModelProvider).
     ref.listen(settingsProvider.select((s) => s.colorScheme), (_, _) {
@@ -738,12 +785,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
             tooltip: 'Sensors',
             onPressed: () => context.push('/sensors'),
           ),
-          IconButton(
-            key: const Key('manageMapsButton'),
-            icon: const Icon(Icons.layers_outlined),
-            tooltip: 'Manage maps',
-            onPressed: () => context.push('/maps'),
-          ),
+          const _MapLayersMenu(),
           IconButton(
             key: const Key('openSettingsButton'),
             icon: const Icon(Icons.settings_outlined),
@@ -773,6 +815,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
                   key: ObjectKey(model),
                   mapModel: model,
                   children: [
+                    // Below the track and location dot.
+                    RadarOverlay(mapModel: model),
                     MarkerDatastoreOverlay(
                       mapModel: model,
                       datastore: _markers,
@@ -822,6 +866,16 @@ class _MapScreenState extends ConsumerState<MapScreen>
                     final bike = ref.read(bikeProfilesProvider).activeId;
                     if (bike != null) context.push('/bike-profiles/$bike/chains');
                   },
+                // The temperature's time, source and licence.
+                HomeTile.temperature ||
+                HomeTile.wind ||
+                HomeTile.tempWind =>
+                  () => unawaited(showWeatherInfo(context)),
+                // The forecast along the route, stop by stop.
+                HomeTile.routeWeather => () =>
+                    unawaited(showRouteWeather(context)),
+                // What the estimate is made of, the weights to change.
+                HomeTile.estPower => () => unawaited(showPowerInfo(context)),
                 _ => null,
               },
               belowTop: [
@@ -881,11 +935,38 @@ class _MapScreenState extends ConsumerState<MapScreen>
           ),
           // Required map-data credit (ODbL), below the stats: in the
           // iPhone's home-indicator strip, or just above Android's
-          // navigation bar (see osmCreditLayout).
+          // navigation bar (see osmCreditLayout). The rain radar's credit
+          // (CC BY), while it's on, on the same line to the left; on a
+          // narrow phone its status is shortened, never the credit.
+          // Open-Meteo's (CC BY) for weather without a credit of its own
+          // beside it (the wind arrow at the dot, the TEMP/WIND tile) before
+          // OSM's.
+          // The rain forecast's time line, while it's open: just above the
+          // credit line, over the bottom tiles (closed when a ride starts).
+          if (forecastOpen)
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: bottomLayout.creditBottom + 20,
+              child: const RadarForecastBar(),
+            ),
           Positioned(
+            left: 8,
             right: 8,
             bottom: bottomLayout.creditBottom,
-            child: const OsmAttribution(),
+            child: const Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: RadarCredit(),
+                  ),
+                ),
+                WeatherCredit(),
+                SizedBox(width: 8),
+                OsmAttribution(),
+              ],
+            ),
           ),
         ],
       ),
@@ -979,8 +1060,24 @@ class _BikeProfileChip extends ConsumerWidget {
 
   Future<void> _pick(
       BuildContext context, WidgetRef ref, BikeProfilesState data) async {
-    final chosen = await showBikeProfilePicker(context,
-        profiles: data.profiles, currentId: data.activeId);
+    // The active bike's wheel sets, to switch wheels from here too.
+    final log = ref.read(wheelLogProvider);
+    String? resolve(String? id) => ProfilesDoc.resolve(data.aliases, id);
+    final active = data.active;
+    final chosen = await showBikeProfilePicker(
+      context,
+      profiles: data.profiles,
+      currentId: data.activeId,
+      wheelSets: active == null
+          ? const []
+          : log.setsOf(active.id, resolveBike: resolve),
+      wheelsOnId: active == null
+          ? null
+          : wheelSetOnBike(log, active.id, resolveBike: resolve)?.id,
+      onWheels: (s) {
+        if (context.mounted) putWheelsOn(context, ref, s, active!.name);
+      },
+    );
     if (chosen == null) return;
     await ref.read(recordingProvider.notifier).setBikeProfile(chosen);
   }
@@ -1028,6 +1125,62 @@ class _MapPickerMenu extends ConsumerWidget {
   }
 }
 
+/// App-bar menu for what the map shows: the rain radar and the wind arrow on
+/// top of it, and the installed maps ("Manage maps…"). The icon is filled
+/// while either is on.
+class _MapLayersMenu extends ConsumerWidget {
+  const _MapLayersMenu();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (radar, wind) = ref.watch(
+        settingsProvider.select((s) => (s.radarOverlay, s.windArrow)));
+    final forecastOpen = ref.watch(
+        radarControllerProvider.select((s) => s.forecastMinutes != null));
+    return PopupMenuButton<String>(
+      key: const Key('mapLayersMenu'),
+      icon: Icon(radar || wind ? Icons.layers : Icons.layers_outlined),
+      tooltip: 'Map layers',
+      onSelected: (value) => switch (value) {
+        'radar' => ref.read(settingsProvider.notifier).setRadarOverlay(!radar),
+        'forecast' => forecastOpen
+            ? ref.read(radarControllerProvider.notifier).closeForecast()
+            : ref.read(radarControllerProvider.notifier).openForecast(),
+        'wind' => ref.read(settingsProvider.notifier).setWindArrow(!wind),
+        _ => context.push('/maps'),
+      },
+      itemBuilder: (_) => [
+        CheckedPopupMenuItem<String>(
+          key: const Key('radarToggleItem'),
+          value: 'radar',
+          checked: radar,
+          child: const Text('Rain radar'),
+        ),
+        // DWD's 2-hour forecast, on the radar.
+        if (radar)
+          CheckedPopupMenuItem<String>(
+            key: const Key('radarForecastItem'),
+            value: 'forecast',
+            checked: forecastOpen,
+            child: const Text('Rain forecast (2 h)'),
+          ),
+        CheckedPopupMenuItem<String>(
+          key: const Key('windArrowToggleItem'),
+          value: 'wind',
+          checked: wind,
+          child: const Text('Wind arrow'),
+        ),
+        const PopupMenuDivider(),
+        const PopupMenuItem<String>(
+          key: Key('manageMapsItem'),
+          value: 'maps',
+          child: _MenuRow(icon: Icons.layers_outlined, label: 'Manage maps…'),
+        ),
+      ],
+    );
+  }
+}
+
 class _FollowRouteMenu extends ConsumerWidget {
   const _FollowRouteMenu({required this.active});
 
@@ -1061,6 +1214,15 @@ class _FollowRouteMenu extends ConsumerWidget {
         ),
         if (active)
           const PopupMenuItem(
+            key: Key('followWeatherItem'),
+            value: 'weather',
+            child: _MenuRow(
+              icon: Icons.cloud_outlined,
+              label: 'Weather along the route',
+            ),
+          ),
+        if (active)
+          const PopupMenuItem(
             key: Key('followClearItem'),
             value: 'clear',
             child: _MenuRow(icon: Icons.close, label: 'Stop following'),
@@ -1082,6 +1244,8 @@ class _FollowRouteMenu extends ConsumerWidget {
           await context.push('/routes');
         case 'demo':
           await controller.loadDemo();
+        case 'weather':
+          await showRouteWeather(context);
         case 'import':
           await _importFlow(context, ref);
         case 'clear':

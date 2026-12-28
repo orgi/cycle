@@ -13,10 +13,18 @@ import '../../../core/widgets/every_second.dart';
 import '../../battery_test/application/battery_test_providers.dart';
 import '../../chains/application/chain_providers.dart';
 import '../../dashboard/application/ride_providers.dart';
+import '../../motion/application/motion_providers.dart';
 import '../../routing/application/follow_route_providers.dart';
 import '../../routing/domain/follow_route.dart';
 import '../../sensors/application/sensor_providers.dart';
 import '../../settings/application/settings_providers.dart';
+import '../../tracks/presentation/widgets/track_segments.dart';
+import '../../power/application/power_providers.dart';
+import '../../weather/application/weather_providers.dart';
+import '../../weather/application/wind_providers.dart';
+import '../../weather/presentation/route_weather_strip.dart';
+import '../../weather/presentation/wind_arrow.dart';
+import '../../../core/weather/wind.dart';
 import '../application/home_layout_providers.dart';
 import 'elevation_profile_strip.dart';
 import 'time_stat.dart';
@@ -75,7 +83,7 @@ class _HomeOverlayState extends ConsumerState<HomeOverlay> {
       HomeTile.cadence =>
         widget.visibleSensors.contains(SensorKind.speedCadence),
       HomeTile.power => widget.visibleSensors.contains(SensorKind.power),
-      HomeTile.routeProfile => following,
+      HomeTile.routeProfile || HomeTile.routeWeather => following,
       _ => true,
     };
   }
@@ -486,14 +494,20 @@ IconData _icon(HomeTile t) => switch (t) {
       HomeTile.distance => Icons.straighten,
       HomeTile.avgSpeed => Icons.av_timer,
       HomeTile.maxSpeed => Icons.trending_up,
+      HomeTile.avgMaxSpeed => Icons.query_stats,
       HomeTile.elevation => Icons.terrain,
       HomeTile.climb => Icons.north_east,
       HomeTile.heartRate => Icons.favorite_border,
       HomeTile.cadence => Icons.autorenew,
       HomeTile.power => Icons.bolt,
+      HomeTile.estPower => Icons.bolt_outlined,
       HomeTile.chain => Icons.link,
+      HomeTile.temperature => Icons.thermostat,
+      HomeTile.wind => Icons.air,
+      HomeTile.tempWind => Icons.wb_sunny_outlined,
       HomeTile.rideProfile => Icons.area_chart_outlined,
       HomeTile.routeProfile => Icons.landscape_outlined,
+      HomeTile.routeWeather => Icons.cloud_outlined,
     };
 
 /// What one home-screen tile shows, live. Each watches only what it needs.
@@ -517,6 +531,8 @@ class HomeTileView extends ConsumerWidget {
             {Key? key,
             String? label,
             String? detail,
+            Color? detailColor,
+            Widget? detailLeading,
             bool emphasized = false,
             Color? valueColor,
             Widget? trailing}) =>
@@ -524,6 +540,8 @@ class HomeTileView extends ConsumerWidget {
           key: key,
           label: label ?? tile.label,
           detail: detail,
+          detailColor: detailColor,
+          detailLeading: detailLeading,
           value: value,
           unit: unit,
           emphasized: emphasized,
@@ -580,6 +598,15 @@ class HomeTileView extends ConsumerWidget {
       case HomeTile.maxSpeed:
         final kmh = ref.watch(rideMetricsProvider.select((m) => m.maxSpeedKmh));
         return stat(formatSpeed(kmh, units), speedUnit);
+      case HomeTile.avgMaxSpeed:
+        // Like CHAIN: AVG big, as on its own tile; MAX small on the label
+        // line.
+        final (avg, max) = ref.watch(rideMetricsProvider
+            .select((m) => (m.avgSpeedKmh, m.maxSpeedKmh)));
+        return stat(formatSpeed(avg, units), speedUnit,
+            key: const Key('avgMaxTile'),
+            label: 'AVG',
+            detail: 'MAX ${formatSpeed(max, units)}');
       case HomeTile.elevation:
         final m =
             ref.watch(rideMetricsProvider.select((m) => m.elevationMeters));
@@ -596,6 +623,18 @@ class HomeTileView extends ConsumerWidget {
       case HomeTile.power:
         final v = sensorValue((s) => s.power);
         return stat(v?.toString() ?? '—', 'W');
+      case HomeTile.estPower:
+        // A power meter's reading while there is one; else the estimate,
+        // to 5 W — it's rough, and whole watts would flicker.
+        final metered = sensorValue((s) => s.power);
+        if (metered != null) {
+          return stat('$metered', 'W',
+              key: const Key('estPowerTile'), detail: 'meter');
+        }
+        final w = ref.watch(livePowerProvider
+            .select((e) => e == null ? null : (e.watts / 5).round() * 5));
+        return stat(w == null ? '—' : '$w', w == null ? '' : 'W',
+            key: const Key('estPowerTile'), detail: 'est.');
       case HomeTile.chain:
         // Since waxing (big, with a drop), Σ in total (small, on the label
         // line); red once the chain's check is due.
@@ -613,15 +652,126 @@ class HomeTileView extends ConsumerWidget {
               : const Icon(Icons.water_drop_outlined,
                   size: 14, color: Colors.white38),
         );
+      case HomeTile.temperature:
+        // A weather model's value for the rider's area; the source's credit
+        // (CC BY: next to the data) on the label line.
+        final c = ref.watch(
+            currentWeatherProvider.select((w) => w.current?.temperatureC));
+        return stat(
+          c == null ? '—' : formatTemperature(c, units),
+          c == null ? '' : units.temperatureLabel,
+          key: const Key('temperatureTile'),
+          detail: 'Open-Meteo',
+        );
+      case HomeTile.wind:
+        // The wind where the rider is, coloured by how much of it is into
+        // the face or from behind (windColor); the arrow where it blows, the
+        // direction of travel up. Standing still (no direction): where it
+        // comes from, in compass words.
+        final wind = ref.watch(currentWeatherProvider.select((w) {
+          final c = w.current;
+          return c?.windKmh == null || c?.windFromDegrees == null
+              ? null
+              : (c!.windKmh!, c.windFromDegrees!);
+        }));
+        final heading = ref.watch(travelHeadingProvider);
+        if (wind == null) {
+          return stat('—', '', key: const Key('windTile'), detail: 'Open-Meteo');
+        }
+        final (kmh, from) = wind;
+        final color = windColor(
+            heading == null ? null : headwindPart(kmh, from, heading));
+        return stat(
+          speedInUnits(kmh, units).round().toString(),
+          speedUnit,
+          key: const Key('windTile'),
+          detail: 'Open-Meteo',
+          valueColor: color,
+          trailing: heading == null
+              ? Text(compassName(from),
+                  key: const Key('windFrom'),
+                  style: const TextStyle(fontSize: 13, color: kCalmWindColor))
+              : WindArrow(
+                  key: const Key('windArrow'),
+                  degrees: windArrowDegrees(from, heading),
+                  color: color),
+        );
+      case HomeTile.tempWind:
+        // Like CHAIN: the temperature big; the wind small on the label line,
+        // as the WIND tile shows it (coloured by its head- or tailwind, the
+        // arrow where it blows; standing still, where it comes from). The
+        // label line has no room for the credit, so it's on the map's credit
+        // line (WeatherCredit).
+        final (c, wind) = ref.watch(currentWeatherProvider.select((w) {
+          final c = w.current;
+          return (
+            c?.temperatureC,
+            c?.windKmh == null || c?.windFromDegrees == null
+                ? null
+                : (c!.windKmh!, c.windFromDegrees!),
+          );
+        }));
+        final heading = ref.watch(travelHeadingProvider);
+        String? windText;
+        Color? windTint;
+        Widget? windArrow;
+        if (wind != null) {
+          final (kmh, from) = wind;
+          final speed = '${speedInUnits(kmh, units).round()} $speedUnit';
+          if (heading == null) {
+            windText = '${compassName(from)} $speed';
+          } else {
+            windTint = windColor(headwindPart(kmh, from, heading));
+            windText = speed;
+            windArrow = WindArrow(
+                key: const Key('tempWindArrow'),
+                degrees: windArrowDegrees(from, heading),
+                color: windTint,
+                size: 15);
+          }
+        }
+        return stat(
+          c == null ? '—' : formatTemperature(c, units),
+          c == null ? '' : units.temperatureLabel,
+          key: const Key('tempWindTile'),
+          label: 'TEMP',
+          detail: windText,
+          detailColor: windTint,
+          detailLeading: windArrow,
+        );
       case HomeTile.rideProfile:
-        final (profile, climb) = ref.watch(rideMetricsProvider
-            .select((m) => (m.elevationProfile, m.climbMeters)));
+        // The ride's profile in its speed colours, with the height here, the
+        // climb so far and the gradient on top: ELEV, CLIMB and a gradient in
+        // one tile. The height shows before a ride too. The gradient: the
+        // phone's motion sensors' in a calibrated mount, else on a followed
+        // route with heights the route's (no GPS noise, no lag), else the
+        // GPS's.
+        final motionGrade = ref.watch(
+            motionTrackingProvider.select((r) => r?.shownGradePercent));
+        final routeGrade = ref.watch(routeGradeProvider);
+        final (profile, climb, height, gpsGrade) = ref.watch(rideMetricsProvider
+            .select((m) => (
+                  m.elevationProfile,
+                  m.climbMeters,
+                  m.elevationMeters,
+                  m.gradePercent,
+                )));
+        final unit = units.elevationLabel;
+        final grade = motionGrade ?? routeGrade ?? gpsGrade;
         return _gestures(ElevationProfileStrip(
           label: tile.label,
           profile: profile,
-          caption: profile.isEmpty
-              ? null
-              : '↑ ${elevation(climb)} ${units.elevationLabel}',
+          stats: [
+            ProfileStat('ELEV', height == null ? '—' : elevation(height),
+                height == null ? '' : unit,
+                key: const Key('rideProfileElev')),
+            ProfileStat('CLIMB', elevation(climb), unit,
+                key: const Key('rideProfileClimb')),
+            ProfileStat('GRADE', grade == null ? '—' : '$grade',
+                grade == null ? '' : '%',
+                key: const Key('rideProfileGrade')),
+          ],
+          speedBands: _speedBands(profile),
           markerMeters:
               profile.isEmpty ? null : profile.points.last.distanceMeters,
           message: profile.isEmpty ? 'Starts with the ride' : null,
@@ -640,20 +790,37 @@ class HomeTileView extends ConsumerWidget {
                 : 'This route has no heights',
           ));
         }
+        // The climb and distance still to go, and the road's gradient here
+        // from the route's own heights (none off the route).
         final traveled = progress?.traveledMeters;
         final profile = _chartProfile(route);
         final ahead = route.climbRemainingMeters(traveled ?? 0);
         final left = progress?.remainingMeters ?? route.totalMeters;
+        final grade = ref.watch(routeGradeProvider);
         return _gestures(ElevationProfileStrip(
           label: tile.label,
           profile: profile,
           totalMeters: route.totalMeters,
           markerMeters: traveled,
-          caption: '↑ ${elevation(ahead)} ${units.elevationLabel} to go · '
-              '${formatDistance(left / 1000, units)} ${units.distanceLabel}',
+          stats: [
+            ProfileStat(
+                'TO GO', '↑ ${elevation(ahead)}', units.elevationLabel,
+                key: const Key('routeProfileClimb')),
+            ProfileStat('', formatDistance(left / 1000, units),
+                units.distanceLabel,
+                key: const Key('routeProfileLeft')),
+            ProfileStat('GRADE', grade == null ? '—' : '$grade',
+                grade == null ? '' : '%',
+                key: const Key('routeProfileGrade')),
+          ],
           lowLabel: elevation(profile.minElevation),
           highLabel: elevation(profile.maxElevation),
         ));
+      case HomeTile.routeWeather:
+        // The forecast where the rider will be along the route.
+        final following = ref.watch(followRouteProvider) != null;
+        return _gestures(
+            RouteWeatherStrip(label: tile.label, following: following));
     }
   }
 
@@ -694,6 +861,12 @@ class RideActionIcon extends StatelessWidget {
   }
 }
 
+/// A ride's profile's speed colours, worked out once per profile (a new one
+/// comes with every fix; up to 400 points).
+final _speedBandsOf = Expando<List<SpeedBand>>();
+List<SpeedBand> _speedBands(ElevationProfile profile) =>
+    _speedBandsOf[profile] ??= profileSpeedBands(profile);
+
 /// A route's profile, thinned once for the chart (a route can have
 /// thousands of points; the chart is a phone's width).
 final _chartProfiles = Expando<ElevationProfile>();
@@ -709,6 +882,8 @@ class MapStat extends StatelessWidget {
     required this.value,
     required this.unit,
     this.detail,
+    this.detailColor,
+    this.detailLeading,
     this.emphasized = false,
     this.valueColor,
     this.trailing,
@@ -720,8 +895,15 @@ class MapStat extends StatelessWidget {
   final String value;
   final String unit;
 
-  /// A second, small value at the right of the label line (CHAIN's total).
+  /// A second, small value at the right of the label line (CHAIN's total,
+  /// AVG/MAX's top speed, TEMP/WIND's wind).
   final String? detail;
+
+  /// The [detail]'s colour (the wind's side), else the label's.
+  final Color? detailColor;
+
+  /// Before the [detail] (TEMP/WIND's wind arrow).
+  final Widget? detailLeading;
   final bool emphasized;
 
   /// Shown after the value (TIME's start/stop icon).
@@ -738,9 +920,37 @@ class MapStat extends StatelessWidget {
   /// Long-press: edit the home screen's layout.
   final VoidCallback? onLongPress;
 
+  /// The least a [detail] keeps of the label line.
+  static const _minDetail = 30.0;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final valueStyle = (emphasized
+            ? theme.textTheme.headlineMedium
+            : theme.textTheme.headlineSmall)
+        ?.copyWith(
+      fontWeight: FontWeight.w600,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    // The value line's and the label line's heights at full size, measured
+    // as a Text lays them out: a line scaled down to fit (a narrow phone, a
+    // long label or detail) keeps its height, so the tile stays as tall as
+    // the others in its row.
+    final scaler = MediaQuery.textScalerOf(context);
+    double heightOf(TextStyle? style) {
+      final painter = TextPainter(
+          text: TextSpan(text: '0', style: style),
+          textScaler: scaler,
+          textDirection: TextDirection.ltr)
+        ..layout();
+      final h = painter.height;
+      painter.dispose();
+      return h;
+    }
+
+    final lineHeight = heightOf(valueStyle);
+    final labelLineHeight = heightOf(theme.textTheme.labelMedium);
     final tile = Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
@@ -751,68 +961,102 @@ class MapStat extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisSize: detail == null ? MainAxisSize.min : MainAxisSize.max,
-            children: [
-              Text(
-                label,
-                maxLines: 1,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: Colors.white60,
-                  letterSpacing: 1.1,
+          // The label scales down rather than overflow (AVG/MAX on a narrow
+          // phone, or with large system text), leaving the detail some room.
+          LayoutBuilder(
+            builder: (context, c) => ConstrainedBox(
+              constraints: BoxConstraints(minHeight: labelLineHeight),
+              child: Row(
+              mainAxisSize:
+                  detail == null ? MainAxisSize.min : MainAxisSize.max,
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                      maxWidth: math.max(0.0,
+                          c.maxWidth - (detail == null ? 0 : 6 + _minDetail))),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: Colors.white60,
+                        letterSpacing: 1.1,
+                      ),
+                    ),
+                  ),
+                ),
+                if (detail != null) ...[
+                  const SizedBox(width: 6),
+                  // Smaller on a narrow tile, never cut: a cut number would
+                  // be wrong (CHAIN's Σ), and TEMP's credit must stay
+                  // readable.
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (detailLeading != null) ...[
+                            detailLeading!,
+                            const SizedBox(width: 2),
+                          ],
+                          Text(
+                            detail!,
+                            key: const Key('mapStatDetail'),
+                            maxLines: 1,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: detailColor ?? Colors.white60,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            ),
+          ),
+          ConstrainedBox(
+            constraints: BoxConstraints(minHeight: lineHeight),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text(
+                      value,
+                      style: valueStyle?.copyWith(
+                          color: valueColor ??
+                              (emphasized
+                                  ? theme.colorScheme.primary
+                                  : Colors.white)),
+                    ),
+                    if (unit.isNotEmpty) ...[
+                      const SizedBox(width: 3),
+                      Text(
+                        unit,
+                        style: theme.textTheme.bodySmall
+                            ?.copyWith(color: Colors.white38),
+                      ),
+                    ],
+                    if (trailing != null) ...[
+                      const SizedBox(width: 4),
+                      trailing!,
+                    ],
+                  ],
                 ),
               ),
-              if (detail != null) ...[
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    detail!,
-                    key: const Key('mapStatDetail'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: Colors.white60,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(
-                  value,
-                  style: (emphasized
-                          ? theme.textTheme.headlineMedium
-                          : theme.textTheme.headlineSmall)
-                      ?.copyWith(
-                    color: valueColor ??
-                        (emphasized ? theme.colorScheme.primary : Colors.white),
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                if (unit.isNotEmpty) ...[
-                  const SizedBox(width: 3),
-                  Text(
-                    unit,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: Colors.white38,
-                    ),
-                  ),
-                ],
-                if (trailing != null) ...[
-                  const SizedBox(width: 4),
-                  trailing!,
-                ],
-              ],
             ),
           ),
         ],

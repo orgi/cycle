@@ -1,5 +1,6 @@
 import AudioToolbox
 import CoreLocation
+import CoreMotion
 import Flutter
 import HealthKit
 import Network
@@ -12,6 +13,7 @@ import UIKit
   private var hapticsChannel: FlutterMethodChannel?
   private var batteryChannel: FlutterMethodChannel?
   private var networkEvents: NetworkEvents?
+  private var motionEvents: MotionEvents?
   private var oauthChannel: FlutterMethodChannel?
 
   override func application(
@@ -65,6 +67,9 @@ import UIKit
 
     // Ride sync: "the phone gained a network" events (see NetworkEvents).
     networkEvents = NetworkEvents(messenger: messenger)
+
+    // The motion-sensor gradient of a calibrated mount (see MotionEvents).
+    motionEvents = MotionEvents(messenger: messenger)
 
     // `cycle/oauth` — iOS half of the Android channel: `openUrl` opens a page
     // in the browser (Nextcloud login, OpenAndroMaps, the OSM credit). The
@@ -159,6 +164,115 @@ final class NetworkEvents: NSObject, FlutterStreamHandler {
       monitor = nil
       lastSignature = nil
     }
+  }
+}
+
+/// `cycle/motion` EventChannel — iOS half of `MainActivity.kt`'s motion
+/// sensors: Core Motion's device motion at 50 Hz, sent as one mean a second,
+/// `[timeMs, accelCount, ax, ay, az, gyroCount, gx, gy, gz]` in Android's
+/// convention — the accelerometer's specific force in m/s² (lying still face
+/// up: (0, 0, +9.81)) and the rotation rate in rad/s, both in the device's
+/// axes (x right, y top, z out of the screen, the same on both). Core Motion
+/// reports acceleration in g with the opposite sign (face up: z = -1), and
+/// gravity + userAcceleration is the raw accelerometer, hence -(sum) × g.
+/// Runs only while Dart listens and the app is active. No permission needed.
+final class MotionEvents: NSObject, FlutterStreamHandler {
+  private var sink: FlutterEventSink?
+  private let manager = CMMotionManager()
+  private let queue = OperationQueue()
+  private var isActive = UIApplication.shared.applicationState == .active
+  private var running = false
+  // Sums since the last second's event (on [queue]).
+  private var accel = [0.0, 0.0, 0.0]
+  private var gyro = [0.0, 0.0, 0.0]
+  private var count = 0
+  private var windowStart: TimeInterval?
+
+  init(messenger: FlutterBinaryMessenger) {
+    super.init()
+    queue.maxConcurrentOperationCount = 1
+    FlutterEventChannel(name: "cycle/motion", binaryMessenger: messenger)
+      .setStreamHandler(self)
+    let center = NotificationCenter.default
+    center.addObserver(
+      self, selector: #selector(didBecomeActive),
+      name: UIApplication.didBecomeActiveNotification, object: nil)
+    center.addObserver(
+      self, selector: #selector(willResignActive),
+      name: UIApplication.willResignActiveNotification, object: nil)
+  }
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
+    -> FlutterError?
+  {
+    sink = events
+    apply()
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    sink = nil
+    apply()
+    return nil
+  }
+
+  @objc private func didBecomeActive() {
+    isActive = true
+    apply()
+  }
+
+  @objc private func willResignActive() {
+    isActive = false
+    apply()
+  }
+
+  private func apply() {
+    let wanted = sink != nil && isActive
+    if wanted && !running {
+      guard manager.isDeviceMotionAvailable else {
+        sink?(FlutterError(code: "no_sensor", message: "no device motion", details: nil))
+        return
+      }
+      running = true
+      manager.deviceMotionUpdateInterval = 0.02
+      queue.addOperation { [weak self] in self?.reset(at: nil) }
+      manager.startDeviceMotionUpdates(to: queue) { [weak self] motion, _ in
+        guard let self = self, let m = motion else { return }
+        let g = 9.80665
+        self.accel[0] -= (m.gravity.x + m.userAcceleration.x) * g
+        self.accel[1] -= (m.gravity.y + m.userAcceleration.y) * g
+        self.accel[2] -= (m.gravity.z + m.userAcceleration.z) * g
+        self.gyro[0] += m.rotationRate.x
+        self.gyro[1] += m.rotationRate.y
+        self.gyro[2] += m.rotationRate.z
+        self.count += 1
+        let start = self.windowStart ?? m.timestamp
+        if self.windowStart == nil { self.windowStart = start }
+        if m.timestamp - start >= 1.0 { self.send(at: m.timestamp) }
+      }
+    } else if !wanted && running {
+      manager.stopDeviceMotionUpdates()
+      running = false
+    }
+  }
+
+  private func reset(at timestamp: TimeInterval?) {
+    accel = [0.0, 0.0, 0.0]
+    gyro = [0.0, 0.0, 0.0]
+    count = 0
+    windowStart = timestamp
+  }
+
+  /// On [queue].
+  private func send(at timestamp: TimeInterval) {
+    let n = Double(max(count, 1))
+    let event: [Any] = [
+      Int64(Date().timeIntervalSince1970 * 1000), count,
+      accel[0] / n, accel[1] / n, accel[2] / n,
+      count, gyro[0] / n, gyro[1] / n, gyro[2] / n,
+    ]
+    reset(at: timestamp)
+    DispatchQueue.main.async { [weak self] in self?.sink?(event) }
   }
 }
 

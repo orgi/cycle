@@ -15,13 +15,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:geolocator_apple/geolocator_apple.dart';
 
-Position _pos({double accuracy = 5, double speed = 4}) => Position(
+Position _pos(
+        {double accuracy = 5,
+        double speed = 4,
+        double altitude = 600,
+        double altitudeAccuracy = 3}) =>
+    Position(
       latitude: 47.0,
       longitude: 11.0,
       timestamp: DateTime.utc(2026, 1, 1),
       accuracy: accuracy,
-      altitude: 600,
-      altitudeAccuracy: 3,
+      altitude: altitude,
+      altitudeAccuracy: altitudeAccuracy,
       heading: 0,
       headingAccuracy: 0,
       speed: speed,
@@ -68,6 +73,19 @@ void main() {
       final s = AppleLocationService.toSample(_pos(accuracy: -1, speed: -1));
       expect(s.speedMps, isNull);
       expect(s.accuracyMeters, isNull);
+    });
+
+    test('no valid height (geolocator then gives 0.0): no altitude, not 0 m',
+        () {
+      // What geolocator_apple maps a fix with verticalAccuracy <= 0 to.
+      final s = AppleLocationService.toSample(
+          _pos(altitude: 0, altitudeAccuracy: 0));
+      expect(s.altitudeMeters, isNull);
+      expect(
+          AppleLocationService.toSample(
+                  _pos(altitude: 0, altitudeAccuracy: 2))
+              .altitudeMeters,
+          0); // a real fix at sea level stays
     });
   });
 

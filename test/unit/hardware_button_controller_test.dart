@@ -4,12 +4,14 @@ import 'package:cycle/core/models/bike_settings.dart';
 import 'package:cycle/core/services/bike_profiles/bike_profiles_state.dart';
 import 'package:cycle/core/services/hardware_button_service.dart';
 import 'package:cycle/core/services/haptics_service.dart';
+import 'package:cycle/core/services/bike_profiles/wheel_log_store.dart';
 import 'package:cycle/core/services/recording_foreground_service.dart';
 import 'package:cycle/features/dashboard/application/ride_providers.dart';
 import 'package:cycle/features/sensors/application/sensor_providers.dart';
 import 'package:cycle/features/settings/application/bike_profile_providers.dart';
 import 'package:cycle/features/settings/application/hardware_button_providers.dart';
 import 'package:cycle/features/settings/application/settings_providers.dart';
+import 'package:cycle/features/wheels/application/wheel_providers.dart';
 import 'package:cycle/core/services/settings/app_settings.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
@@ -58,6 +60,7 @@ void main() {
       ),
       recordingForegroundServiceProvider
           .overrideWithValue(const NoopRecordingForegroundService()),
+      wheelLogStoreProvider.overrideWithValue(MemoryWheelLogStore()),
     ]);
   }
 
@@ -172,6 +175,24 @@ void main() {
     await container.read(bikeProfilesProvider.notifier).setActive('mtb');
     await settle();
     expect(sensors.wheelCircumference, closeTo(2.3, 1e-9));
+
+    // A wheel set with its own size put on: the sensor uses it.
+    final wheels = container.read(wheelLogProvider.notifier);
+    final big = await wheels.addSet(
+        bikeId: 'mtb',
+        name: '29er',
+        circumferenceMeters: 2.35,
+        putOnAt: DateTime.now());
+    await settle();
+    expect(sensors.wheelCircumference, closeTo(2.35, 1e-9));
+    // One without: the bike's own again.
+    await wheels.addSet(
+        bikeId: 'mtb', name: 'Spare', putOnAt: DateTime.now());
+    await settle();
+    expect(sensors.wheelCircumference, closeTo(2.3, 1e-9));
+    await wheels.putOn(big.id, DateTime.now());
+    await settle();
+    expect(sensors.wheelCircumference, closeTo(2.35, 1e-9));
   });
 
   group('proximity hold (iOS)', () {

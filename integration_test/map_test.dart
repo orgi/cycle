@@ -48,8 +48,10 @@ void main() {
     expect(find.text('SPEED'), findsOneWidget); // stats overlay on the map
     expect(tester.takeException(), isNull);
 
-    // Open the map manager from the app bar.
-    await tester.tap(find.byKey(const Key('manageMapsButton')));
+    // Open the map manager from the app bar's layers menu.
+    await tester.tap(find.byKey(const Key('mapLayersMenu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('manageMapsItem')));
     await tester.pumpAndSettle();
     expect(find.text('Manage maps'), findsOneWidget);
     // Maps come from OpenAndroMaps' page in the browser, not a built-in list.

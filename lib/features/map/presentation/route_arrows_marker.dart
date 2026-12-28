@@ -5,6 +5,8 @@ import 'package:mapsforge_flutter_core/model.dart';
 import 'package:mapsforge_flutter_core/projection.dart';
 import 'package:mapsforge_flutter_renderer/ui.dart';
 
+import 'wind_spot.dart';
+
 /// The followed route drawn as a **dashed line whose every dash is a small
 /// arrow** — a short shaft with a head no wider than the line — packed with a
 /// tiny constant gap and always pointing in the travel direction.
@@ -20,7 +22,7 @@ import 'package:mapsforge_flutter_renderer/ui.dart';
 /// tangent (`atan2`, no flip) so they always point forward. Shaft and both head
 /// strokes share one [strokeWidth], so the head is drawn with the same weight as
 /// the line ("head as wide as the tail").
-class RouteArrowsMarker extends Marker<Object> {
+class RouteArrowsMarker extends Marker<Object> implements MapLine {
   RouteArrowsMarker({
     required List<ILatLong> path,
     required this.color,
@@ -45,6 +47,30 @@ class RouteArrowsMarker extends Marker<Object> {
   // Precomputed per zoom: each arrow's tip + unit direction, in absolute map
   // pixels (independent of pan, so render() only subtracts the reference).
   final List<_Arrow> _arrows = [];
+
+  // The path in absolute map pixels at [_pixelsZoom], for [segmentsNear].
+  List<Mappoint> _pixels = const [];
+  int? _pixelsZoom;
+
+  /// The path never changes (a new route is a new marker).
+  @override
+  int get lineVersion => 0;
+
+  @override
+  void segmentsNear(
+    PixelProjection projection,
+    double x,
+    double y,
+    double radius,
+    SegmentVisitor visit,
+  ) {
+    final zoom = projection.scalefactor.zoomlevel;
+    if (_pixelsZoom != zoom) {
+      _pixels = _path.map(projection.latLonToPixel).toList();
+      _pixelsZoom = zoom;
+    }
+    visitSegmentsNear(_pixels, x, y, radius, visit);
+  }
 
   @override
   Future<void> changeZoomlevel(int zoomlevel, PixelProjection projection) async {

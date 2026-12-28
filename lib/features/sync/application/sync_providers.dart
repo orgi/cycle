@@ -18,6 +18,7 @@ import '../../sensors/application/sensor_providers.dart';
 import '../../settings/application/bike_profile_providers.dart';
 import '../../settings/application/settings_providers.dart';
 import '../../tracks/application/track_providers.dart';
+import '../../wheels/application/wheel_providers.dart';
 
 /// Persists sync settings. Overridable in tests.
 final syncStoreProvider = Provider<SyncStore>((ref) => SharedPrefsSyncStore());
@@ -51,6 +52,8 @@ final syncServiceProvider = Provider<SyncService>((ref) {
         ref.read(sensorCatalogProvider.notifier).replaceFromSync(c),
     loadChains: () => ref.read(chainLogProvider.notifier).ensureLoaded(),
     saveChains: (c) => ref.read(chainLogProvider.notifier).replaceFromSync(c),
+    loadWheels: () => ref.read(wheelLogProvider.notifier).ensureLoaded(),
+    saveWheels: (w) => ref.read(wheelLogProvider.notifier).replaceFromSync(w),
     clientFactory: ref.watch(webDavClientFactoryProvider),
   );
 });

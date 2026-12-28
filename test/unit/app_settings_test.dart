@@ -113,6 +113,51 @@ void main() {
         d);
   });
 
+  test('rain radar: off by default, round trip', () {
+    const d = AppSettings();
+    expect(d.radarOverlay, isFalse);
+    expect(AppSettings.fromJson(const {'units': 'metric'}).radarOverlay, isFalse);
+    final on = d.copyWith(radarOverlay: true);
+    expect(on.toJson()['radar_overlay'], isTrue);
+    expect(AppSettings.fromJson(on.toJson()), on);
+    expect(on == d, isFalse);
+  });
+
+  test('wind arrow on the map: off by default, round trip', () {
+    const d = AppSettings();
+    expect(d.windArrow, isFalse);
+    expect(AppSettings.fromJson(const {'units': 'metric'}).windArrow, isFalse);
+    final on = d.copyWith(windArrow: true);
+    expect(on.toJson()['wind_arrow'], isTrue);
+    expect(AppSettings.fromJson(on.toJson()), on);
+    expect(on == d, isFalse);
+  });
+
+  test('the rider\'s weight: 75 kg until set, round trip, silly values '
+      'ignored', () {
+    const d = AppSettings();
+    expect(d.riderWeightKg, kDefaultRiderWeightKg);
+    final set = d.copyWith(riderWeightKg: 68.5);
+    expect(set.toJson()['rider_weight_kg'], 68.5);
+    expect(AppSettings.fromJson(set.toJson()), set);
+    expect(set == d, isFalse);
+    expect(AppSettings.fromJson(const {'rider_weight_kg': 5}).riderWeightKg,
+        kDefaultRiderWeightKg);
+    expect(AppSettings.fromJson(const {'rider_weight_kg': 'heavy'})
+        .riderWeightKg, kDefaultRiderWeightKg);
+  });
+
+  test('snow on the radar: on by default, round trip', () {
+    const d = AppSettings();
+    expect(d.radarSnow, isTrue);
+    expect(AppSettings.fromJson(const {'units': 'metric'}).radarSnow, isTrue);
+    final off = d.copyWith(radarSnow: false);
+    expect(off.toJson()['radar_snow'], isFalse);
+    expect(AppSettings.fromJson(off.toJson()), off);
+    expect(off == d, isFalse);
+    expect(off.hashCode == d.hashCode, isFalse);
+  });
+
   group('legacy (pre per-bike) wheel / auto-pause / auto-start', () {
     // What 0.7.x wrote: these four were app-wide settings.
     const old = {

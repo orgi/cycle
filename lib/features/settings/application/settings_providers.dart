@@ -49,6 +49,22 @@ class SettingsController extends Notifier<AppSettings> {
   Future<void> setPlacesEnabled(bool enabled) =>
       update(state.copyWith(placesEnabled: enabled));
 
+  Future<void> setRadarOverlay(bool enabled) =>
+      update(state.copyWith(radarOverlay: enabled));
+
+  Future<void> setRadarSnow(bool enabled) =>
+      update(state.copyWith(radarSnow: enabled));
+
+  Future<void> setWindArrow(bool enabled) =>
+      update(state.copyWith(windArrow: enabled));
+
+  Future<void> setRideWeather(bool enabled) =>
+      update(state.copyWith(rideWeather: enabled));
+
+  /// Kept within [kMinRiderWeightKg]…[kMaxRiderWeightKg].
+  Future<void> setRiderWeight(double kg) => update(state.copyWith(
+      riderWeightKg: kg.clamp(kMinRiderWeightKg, kMaxRiderWeightKg).toDouble()));
+
   Future<void> setRetentionDays(int days) =>
       update(state.copyWith(retentionDays: days.clamp(1, 365)));
 

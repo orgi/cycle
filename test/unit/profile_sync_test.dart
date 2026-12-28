@@ -1,5 +1,8 @@
+import 'package:cycle/core/models/bike_kind.dart';
 import 'package:cycle/core/models/bike_profile.dart';
 import 'package:cycle/core/models/bike_settings.dart';
+import 'package:cycle/core/models/bike_tyre.dart';
+import 'package:cycle/core/models/wheel_log.dart';
 import 'package:cycle/core/services/bike_profiles/bike_profiles_state.dart';
 import 'package:cycle/core/sync/profile_sync.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,6 +70,52 @@ void main() {
     expect(ProfilesDoc.decode(doc.encode()).signature, doc.signature);
   });
 
+  group('wheel sets', () {
+    final log = WheelLog.empty
+        .putSet(const WheelSet(
+            id: 'w1',
+            bikeId: '1',
+            name: 'Winter',
+            tyre: BikeTyre.studded,
+            clock: '005'))
+        .putEvent(
+            WheelEvent(id: 'e1', setId: 'w1', at: DateTime(2026, 12, 1), clock: '005'));
+    final bikes = [const BikeProfile(id: '1', name: 'Fokus', colorArgb: 7)];
+
+    test('travel in the profiles file and survive encode/decode', () {
+      final doc = ProfilesDoc(
+          profiles: {for (final p in bikes) p.id: p},
+          deleted: const {}, wheels: log);
+      final back = ProfilesDoc.decode(doc.encode());
+      expect(back.wheels, log);
+      expect(back.signature, doc.signature);
+    });
+
+    test('not written while there are none (an older app\'s file is the '
+        'same); a file without them merges to ours', () {
+      final none = d(bikes);
+      expect(String.fromCharCodes(none.encode()), isNot(contains('wheels')));
+      final ours = ProfilesDoc(
+          profiles: {for (final p in bikes) p.id: p},
+          deleted: const {}, wheels: log);
+      expect(ProfilesDoc.merge(none, ours).wheels, log);
+      expect(ProfilesDoc.merge(ours, none).wheels, log);
+    });
+
+    test('a new set or switch changes the signature (so it gets uploaded)',
+        () {
+      final before = ProfilesDoc(
+          profiles: {for (final p in bikes) p.id: p},
+          deleted: const {}, wheels: log);
+      final after = ProfilesDoc(
+          profiles: {for (final p in bikes) p.id: p},
+          deleted: const {},
+          wheels: log.putEvent(WheelEvent(
+              id: 'e2', setId: 'w1', at: DateTime(2026, 12, 5), clock: '006')));
+      expect(after.signature, isNot(before.signature));
+    });
+  });
+
   group('bike settings (wheel, auto-pause, auto-start)', () {
     const wide = BikeSettings(wheelCircumferenceMeters: 2.3);
     const slow = BikeSettings(autoPauseSpeedKmh: 3);
@@ -118,6 +167,41 @@ void main() {
       ]);
       expect(ProfilesDoc.merge(a, b).profiles['1']!.settings,
           ProfilesDoc.merge(b, a).profiles['1']!.settings);
+    });
+
+    test('an older app\'s copy of the same edit, without the fields it '
+        'doesn\'t know, never wins', () {
+      // A phone on 0.29 reads the bike's settings, drops the tyres it doesn't
+      // know and writes them back under the same clock. By content alone its
+      // shorter copy won the tie ('}' sorts after ','), so the tyres vanished
+      // from every phone.
+      const spiked = BikeSettings(
+          kind: BikeKind.trekking, weightKg: 10, tyre: BikeTyre.studded);
+      final stripped = BikeSettings.fromJson(
+          Map.of(spiked.toJson())..remove('tyre')..remove('kind'));
+      expect(stripped, isNot(spiked));
+      final fresh = d([
+        const BikeProfile(
+            id: '1', name: 'R', colorArgb: 1, settings: spiked,
+            settingsClock: '5'),
+      ]);
+      final old = d([
+        BikeProfile(
+            id: '1', name: 'R', colorArgb: 1, settings: stripped,
+            settingsClock: '5'),
+      ]);
+      expect(ProfilesDoc.merge(fresh, old).profiles['1']!.settings, spiked);
+      expect(ProfilesDoc.merge(old, fresh).profiles['1']!.settings, spiked);
+      // A newer edit still wins, however short.
+      final later = d([
+        const BikeProfile(
+            id: '1', name: 'R', colorArgb: 1, settings: BikeSettings(),
+            settingsClock: '6'),
+      ]);
+      expect(ProfilesDoc.merge(fresh, later).profiles['1']!.settings,
+          const BikeSettings());
+      expect(ProfilesDoc.merge(later, fresh).profiles['1']!.settings,
+          const BikeSettings());
     });
 
     test('a settings edit changes the signature (so it gets uploaded)', () {

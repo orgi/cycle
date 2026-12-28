@@ -132,13 +132,16 @@ class AppleLocationService implements LocationService, LocationPowerControl {
   }
 
   /// Core Location reports an invalid speed / accuracy as a negative value;
-  /// map those to "unknown" (null) rather than a real -1 m/s or -1 m.
+  /// map those to "unknown" (null) rather than a real -1 m/s or -1 m. Without
+  /// a valid height (vertical accuracy ≤ 0) geolocator leaves the altitude
+  /// out, which reads as 0.0 — a real 0 m for ELEV, the climb and the TEMP
+  /// tile's height — so that's unknown too.
   static GeoSample toSample(Position p) => GeoSample(
         latitude: p.latitude,
         longitude: p.longitude,
         time: p.timestamp,
         speedMps: p.speed < 0 ? null : p.speed,
-        altitudeMeters: p.altitude,
+        altitudeMeters: p.altitudeAccuracy > 0 ? p.altitude : null,
         accuracyMeters: p.accuracy < 0 ? null : p.accuracy,
       );
 }

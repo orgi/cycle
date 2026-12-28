@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/app_version.dart';
+import '../../../core/project_links.dart';
 import '../../../core/services/apple_health_service.dart';
 import '../../../core/services/hardware_button_service.dart';
 import '../../../core/services/settings/app_settings.dart';
@@ -11,8 +12,12 @@ import '../../dashboard/application/ride_providers.dart';
 import '../../health/application/apple_health_providers.dart';
 import '../../map/presentation/osm_attribution.dart';
 import '../../places/application/ride_places_providers.dart';
+import '../../radar/presentation/radar_credit.dart';
+import '../../weather/presentation/weather_info_sheet.dart';
 import '../../tracks/application/track_providers.dart';
 import '../../tracks/application/track_repair.dart';
+import '../../weather/application/ride_weather_providers.dart';
+import '../../power/presentation/power_dialogs.dart';
 import '../application/bike_profile_providers.dart';
 import '../application/settings_providers.dart';
 import 'bike_settings_screen.dart';
@@ -58,6 +63,45 @@ class SettingsScreen extends ConsumerWidget {
                 : settings.rideMapStyle!.label),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _pickRideMapStyle(context, ref),
+          ),
+          SwitchListTile(
+            key: const Key('radarOverlaySwitch'),
+            secondary: const Icon(Icons.umbrella_outlined),
+            title: const Text('Rain radar on the map'),
+            subtitle: const Text(
+              'Rain reaching the ground, from DWD\'s radars (and the European '
+              'ones beyond them), new every 5 min while Radl is open. '
+              'Downloads only the area around you, up to ~3 MB an hour in '
+              'widespread rain.',
+            ),
+            value: settings.radarOverlay,
+            onChanged: controller.setRadarOverlay,
+          ),
+          SwitchListTile(
+            key: const Key('radarSnowSwitch'),
+            secondary: const Icon(Icons.ac_unit),
+            title: const Text('Snow on the rain radar'),
+            subtitle: const Text(
+              'Stars where it snows. Sends the centres '
+              'of the ~5 km grid cells where the radar sees rain or snow to '
+              'Open-Meteo, at most every 15 min.',
+            ),
+            value: settings.radarSnow,
+            onChanged: settings.radarOverlay ? controller.setRadarSnow : null,
+          ),
+          SwitchListTile(
+            key: const Key('windArrowSwitch'),
+            secondary: const Icon(Icons.air),
+            title: const Text('Wind arrow on the map'),
+            subtitle: const Text(
+              'A small arrow beside your position: where the wind blows and '
+              'how strong. Riding, the more of it into your face the redder, '
+              'the more from behind the greener. Sends your area (about 2 km) '
+              'to Open-Meteo, at most every 15 min — the same request as the '
+              'TEMP and WIND tiles.',
+            ),
+            value: settings.windArrow,
+            onChanged: controller.setWindArrow,
           ),
           const Divider(),
           const SettingsHeader('Units'),
@@ -117,6 +161,16 @@ class SettingsScreen extends ConsumerWidget {
                     bikeId: active.id,
                     title: 'Chains for ${active.name}',
                   ),
+                ListTile(
+                  key: const Key('riderWeightTile'),
+                  leading: const Icon(Icons.person_outline),
+                  title: const Text('Your weight'),
+                  subtitle: Text(
+                      '${formatWeight(settings.riderWeightKg, settings.units)}'
+                      ' — for the POWER tile\'s estimate, with the bike\'s'),
+                  trailing: const Icon(Icons.edit_outlined),
+                  onTap: () => editRiderWeight(context, ref),
+                ),
               ],
             );
           }),
@@ -226,6 +280,7 @@ class SettingsScreen extends ConsumerWidget {
           ],
           const Divider(),
           const SettingsHeader('Data'),
+          const _RideWeatherSwitch(),
           ListTile(
             key: const Key('syncTile'),
             leading: const Icon(Icons.sync),
@@ -301,6 +356,28 @@ class SettingsScreen extends ConsumerWidget {
             title: Text('Radl'),
             subtitle: Text('Version $kAppVersion (build $kAppBuild)'),
           ),
+          ListTile(
+            key: const Key('feedbackTile'),
+            leading: const Icon(Icons.forum_outlined),
+            title: const Text('Questions, ideas, problems'),
+            subtitle: const Text(
+              "Post them on Radl's GitHub page — choose Problem, Idea or "
+              'Question. Posting needs a free GitHub account.',
+            ),
+            trailing: const Icon(Icons.open_in_new),
+            onTap: () => _openLink(context, openProjectIssues, projectIssuesUri),
+          ),
+          ListTile(
+            key: const Key('sourceCodeTile'),
+            leading: const Icon(Icons.code),
+            title: const Text('Source code'),
+            subtitle: const Text(
+              'Radl is free software under the GNU GPL 3.0 or later. Its '
+              'source code is on GitHub.',
+            ),
+            trailing: const Icon(Icons.open_in_new),
+            onTap: () => _openLink(context, openProjectRepo, projectRepoUri),
+          ),
           const ListTile(
             key: Key('osmCreditTile'),
             leading: Icon(Icons.map_outlined),
@@ -309,8 +386,51 @@ class SettingsScreen extends ConsumerWidget {
             trailing: Icon(Icons.open_in_new),
             onTap: openOsmCopyright,
           ),
+          const ListTile(
+            key: Key('radarCreditTile'),
+            leading: Icon(Icons.umbrella_outlined),
+            title: Text('Rain radar: Deutscher Wetterdienst (DWD)'),
+            subtitle: Text('DWD\'s radar composite, licensed under CC BY 4.0. '
+                'Smoothed and recoloured by Radl.'),
+            trailing: Icon(Icons.open_in_new),
+            onTap: openDwdTerms,
+          ),
+          const ListTile(
+            key: Key('radarOperaCreditTile'),
+            leading: Icon(Icons.public),
+            title: Text('Rain radar beyond DWD\'s: © EUMETNET (OPERA)'),
+            subtitle: Text('OPERA radar composite, licensed under CC BY 4.0. '
+                'Reprojected and recoloured by Radl.'),
+            trailing: Icon(Icons.open_in_new),
+            onTap: openRadarLicence,
+          ),
+          const ListTile(
+            key: Key('weatherCreditTile'),
+            leading: Icon(Icons.thermostat),
+            title: Text('Weather data by Open-Meteo.com'),
+            subtitle: Text(
+              'For the weather tiles, the wind arrow, the snow on the rain '
+              "radar, the weather along a route and each ride's weather. "
+              'Licensed under CC BY 4.0.',
+            ),
+            trailing: Icon(Icons.open_in_new),
+            onTap: openOpenMeteo,
+          ),
         ],
       ),
+    );
+  }
+
+  /// Opens a link in the browser; when nothing can open it, shows the address
+  /// so the rider can type it elsewhere.
+  Future<void> _openLink(
+    BuildContext context,
+    Future<bool> Function() open,
+    Uri uri,
+  ) async {
+    if (await open() || !context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('No browser to open ${uri.host}${uri.path}')),
     );
   }
 
@@ -552,5 +672,42 @@ Future<void> _pickRideMapStyle(BuildContext context, WidgetRef ref) async {
   );
   if (picked != null) {
     await ref.read(settingsProvider.notifier).setRideMapStyle(picked.$1);
+  }
+}
+
+/// "Weather for rides", with how far the past rides have got.
+class _RideWeatherSwitch extends ConsumerWidget {
+  const _RideWeatherSwitch();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final on = ref.watch(settingsProvider.select((s) => s.rideWeather));
+    final status = on ? ref.watch(rideWeatherControllerProvider) : null;
+    final waiting = status?.waiting;
+    final String? progress = status == null
+        ? null
+        : status.failing
+            ? 'Waiting for a connection'
+            : waiting == null
+                ? null
+                : waiting == 0
+                    ? 'Every ride has its weather'
+                    : '$waiting ride${waiting == 1 ? '' : 's'} still to get '
+                        'their weather (while Radl is open)';
+    return SwitchListTile(
+      key: const Key('rideWeatherSwitch'),
+      secondary: const Icon(Icons.cloud_outlined),
+      title: const Text('Weather for rides'),
+      subtitle: Text(
+        'Temperature, wind and rain of every ride, past ones too, from '
+        "Open-Meteo — with wind arrows on the ride's map. Sends each ride's "
+        'places (~2 km) and times.'
+        '${progress == null ? '' : '\n$progress'}',
+        key: const Key('rideWeatherSubtitle'),
+      ),
+      isThreeLine: true,
+      value: on,
+      onChanged: ref.read(settingsProvider.notifier).setRideWeather,
+    );
   }
 }

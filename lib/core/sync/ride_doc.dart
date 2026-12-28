@@ -8,7 +8,8 @@ import 'sync_clock.dart';
 const _sep = '\u0001';
 
 /// One synced point: `[timeMs, lat, lon, alt, speed, hr, cadence, power,
-/// speedFromSensor]` — compact positional JSON, nulls kept.
+/// speedFromSensor, motionForward]` — compact positional JSON, nulls kept.
+/// An older app reads the first nine and ignores the rest.
 class RidePoint {
   const RidePoint({
     required this.time,
@@ -20,6 +21,7 @@ class RidePoint {
     this.cadenceRpm,
     this.power,
     this.speedFromSensor,
+    this.motionForward,
   });
 
   final DateTime time;
@@ -31,6 +33,7 @@ class RidePoint {
   final double? cadenceRpm;
   final int? power;
   final bool? speedFromSensor;
+  final double? motionForward;
 
   List<Object?> toJson() => [
         time.millisecondsSinceEpoch,
@@ -42,6 +45,7 @@ class RidePoint {
         cadenceRpm,
         power,
         speedFromSensor,
+        motionForward,
       ];
 
   factory RidePoint.fromJson(List<dynamic> j) => RidePoint(
@@ -54,6 +58,7 @@ class RidePoint {
         cadenceRpm: (j[6] as num?)?.toDouble(),
         power: (j[7] as num?)?.toInt(),
         speedFromSensor: j.length > 8 ? j[8] as bool? : null,
+        motionForward: j.length > 9 ? (j[9] as num?)?.toDouble() : null,
       );
 }
 

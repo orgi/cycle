@@ -1125,6 +1125,17 @@ class $TrackPointsTable extends TrackPoints
       'CHECK ("speed_from_sensor" IN (0, 1))',
     ),
   );
+  static const VerificationMeta _motionForwardMeta = const VerificationMeta(
+    'motionForward',
+  );
+  @override
+  late final GeneratedColumn<double> motionForward = GeneratedColumn<double>(
+    'motion_forward',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1138,6 +1149,7 @@ class $TrackPointsTable extends TrackPoints
     cadenceRpm,
     power,
     speedFromSensor,
+    motionForward,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1225,6 +1237,15 @@ class $TrackPointsTable extends TrackPoints
         ),
       );
     }
+    if (data.containsKey('motion_forward')) {
+      context.handle(
+        _motionForwardMeta,
+        motionForward.isAcceptableOrUnknown(
+          data['motion_forward']!,
+          _motionForwardMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1278,6 +1299,10 @@ class $TrackPointsTable extends TrackPoints
         DriftSqlType.bool,
         data['${effectivePrefix}speed_from_sensor'],
       ),
+      motionForward: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}motion_forward'],
+      ),
     );
   }
 
@@ -1299,6 +1324,7 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
   final double? cadenceRpm;
   final int? power;
   final bool? speedFromSensor;
+  final double? motionForward;
   const TrackPoint({
     required this.id,
     required this.trackId,
@@ -1311,6 +1337,7 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
     this.cadenceRpm,
     this.power,
     this.speedFromSensor,
+    this.motionForward,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1337,6 +1364,9 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
     }
     if (!nullToAbsent || speedFromSensor != null) {
       map['speed_from_sensor'] = Variable<bool>(speedFromSensor);
+    }
+    if (!nullToAbsent || motionForward != null) {
+      map['motion_forward'] = Variable<double>(motionForward);
     }
     return map;
   }
@@ -1366,6 +1396,9 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
       speedFromSensor: speedFromSensor == null && nullToAbsent
           ? const Value.absent()
           : Value(speedFromSensor),
+      motionForward: motionForward == null && nullToAbsent
+          ? const Value.absent()
+          : Value(motionForward),
     );
   }
 
@@ -1386,6 +1419,7 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
       cadenceRpm: serializer.fromJson<double?>(json['cadenceRpm']),
       power: serializer.fromJson<int?>(json['power']),
       speedFromSensor: serializer.fromJson<bool?>(json['speedFromSensor']),
+      motionForward: serializer.fromJson<double?>(json['motionForward']),
     );
   }
   @override
@@ -1403,6 +1437,7 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
       'cadenceRpm': serializer.toJson<double?>(cadenceRpm),
       'power': serializer.toJson<int?>(power),
       'speedFromSensor': serializer.toJson<bool?>(speedFromSensor),
+      'motionForward': serializer.toJson<double?>(motionForward),
     };
   }
 
@@ -1418,6 +1453,7 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
     Value<double?> cadenceRpm = const Value.absent(),
     Value<int?> power = const Value.absent(),
     Value<bool?> speedFromSensor = const Value.absent(),
+    Value<double?> motionForward = const Value.absent(),
   }) => TrackPoint(
     id: id ?? this.id,
     trackId: trackId ?? this.trackId,
@@ -1432,6 +1468,9 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
     speedFromSensor: speedFromSensor.present
         ? speedFromSensor.value
         : this.speedFromSensor,
+    motionForward: motionForward.present
+        ? motionForward.value
+        : this.motionForward,
   );
   TrackPoint copyWithCompanion(TrackPointsCompanion data) {
     return TrackPoint(
@@ -1450,6 +1489,9 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
       speedFromSensor: data.speedFromSensor.present
           ? data.speedFromSensor.value
           : this.speedFromSensor,
+      motionForward: data.motionForward.present
+          ? data.motionForward.value
+          : this.motionForward,
     );
   }
 
@@ -1466,7 +1508,8 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
           ..write('heartRate: $heartRate, ')
           ..write('cadenceRpm: $cadenceRpm, ')
           ..write('power: $power, ')
-          ..write('speedFromSensor: $speedFromSensor')
+          ..write('speedFromSensor: $speedFromSensor, ')
+          ..write('motionForward: $motionForward')
           ..write(')'))
         .toString();
   }
@@ -1484,6 +1527,7 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
     cadenceRpm,
     power,
     speedFromSensor,
+    motionForward,
   );
   @override
   bool operator ==(Object other) =>
@@ -1499,7 +1543,8 @@ class TrackPoint extends DataClass implements Insertable<TrackPoint> {
           other.heartRate == this.heartRate &&
           other.cadenceRpm == this.cadenceRpm &&
           other.power == this.power &&
-          other.speedFromSensor == this.speedFromSensor);
+          other.speedFromSensor == this.speedFromSensor &&
+          other.motionForward == this.motionForward);
 }
 
 class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
@@ -1514,6 +1559,7 @@ class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
   final Value<double?> cadenceRpm;
   final Value<int?> power;
   final Value<bool?> speedFromSensor;
+  final Value<double?> motionForward;
   const TrackPointsCompanion({
     this.id = const Value.absent(),
     this.trackId = const Value.absent(),
@@ -1526,6 +1572,7 @@ class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
     this.cadenceRpm = const Value.absent(),
     this.power = const Value.absent(),
     this.speedFromSensor = const Value.absent(),
+    this.motionForward = const Value.absent(),
   });
   TrackPointsCompanion.insert({
     this.id = const Value.absent(),
@@ -1539,6 +1586,7 @@ class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
     this.cadenceRpm = const Value.absent(),
     this.power = const Value.absent(),
     this.speedFromSensor = const Value.absent(),
+    this.motionForward = const Value.absent(),
   }) : trackId = Value(trackId),
        time = Value(time),
        latitude = Value(latitude),
@@ -1555,6 +1603,7 @@ class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
     Expression<double>? cadenceRpm,
     Expression<int>? power,
     Expression<bool>? speedFromSensor,
+    Expression<double>? motionForward,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -1568,6 +1617,7 @@ class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
       if (cadenceRpm != null) 'cadence_rpm': cadenceRpm,
       if (power != null) 'power': power,
       if (speedFromSensor != null) 'speed_from_sensor': speedFromSensor,
+      if (motionForward != null) 'motion_forward': motionForward,
     });
   }
 
@@ -1583,6 +1633,7 @@ class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
     Value<double?>? cadenceRpm,
     Value<int?>? power,
     Value<bool?>? speedFromSensor,
+    Value<double?>? motionForward,
   }) {
     return TrackPointsCompanion(
       id: id ?? this.id,
@@ -1596,6 +1647,7 @@ class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
       cadenceRpm: cadenceRpm ?? this.cadenceRpm,
       power: power ?? this.power,
       speedFromSensor: speedFromSensor ?? this.speedFromSensor,
+      motionForward: motionForward ?? this.motionForward,
     );
   }
 
@@ -1635,6 +1687,9 @@ class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
     if (speedFromSensor.present) {
       map['speed_from_sensor'] = Variable<bool>(speedFromSensor.value);
     }
+    if (motionForward.present) {
+      map['motion_forward'] = Variable<double>(motionForward.value);
+    }
     return map;
   }
 
@@ -1651,7 +1706,8 @@ class TrackPointsCompanion extends UpdateCompanion<TrackPoint> {
           ..write('heartRate: $heartRate, ')
           ..write('cadenceRpm: $cadenceRpm, ')
           ..write('power: $power, ')
-          ..write('speedFromSensor: $speedFromSensor')
+          ..write('speedFromSensor: $speedFromSensor, ')
+          ..write('motionForward: $motionForward')
           ..write(')'))
         .toString();
   }
@@ -2653,6 +2709,317 @@ class SavedRoutesCompanion extends UpdateCompanion<SavedRoute> {
   }
 }
 
+class $RideWeathersTable extends RideWeathers
+    with TableInfo<$RideWeathersTable, RideWeatherRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RideWeathersTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _trackIdMeta = const VerificationMeta(
+    'trackId',
+  );
+  @override
+  late final GeneratedColumn<int> trackId = GeneratedColumn<int>(
+    'track_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES tracks (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _rideEndedAtMeta = const VerificationMeta(
+    'rideEndedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> rideEndedAt = GeneratedColumn<DateTime>(
+    'ride_ended_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _fetchedAtMeta = const VerificationMeta(
+    'fetchedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> fetchedAt = GeneratedColumn<DateTime>(
+    'fetched_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _dataMeta = const VerificationMeta('data');
+  @override
+  late final GeneratedColumn<String> data = GeneratedColumn<String>(
+    'data',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [trackId, rideEndedAt, fetchedAt, data];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'ride_weathers';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<RideWeatherRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('track_id')) {
+      context.handle(
+        _trackIdMeta,
+        trackId.isAcceptableOrUnknown(data['track_id']!, _trackIdMeta),
+      );
+    }
+    if (data.containsKey('ride_ended_at')) {
+      context.handle(
+        _rideEndedAtMeta,
+        rideEndedAt.isAcceptableOrUnknown(
+          data['ride_ended_at']!,
+          _rideEndedAtMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_rideEndedAtMeta);
+    }
+    if (data.containsKey('fetched_at')) {
+      context.handle(
+        _fetchedAtMeta,
+        fetchedAt.isAcceptableOrUnknown(data['fetched_at']!, _fetchedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_fetchedAtMeta);
+    }
+    if (data.containsKey('data')) {
+      context.handle(
+        _dataMeta,
+        this.data.isAcceptableOrUnknown(data['data']!, _dataMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {trackId};
+  @override
+  RideWeatherRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RideWeatherRow(
+      trackId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}track_id'],
+      )!,
+      rideEndedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}ride_ended_at'],
+      )!,
+      fetchedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}fetched_at'],
+      )!,
+      data: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}data'],
+      ),
+    );
+  }
+
+  @override
+  $RideWeathersTable createAlias(String alias) {
+    return $RideWeathersTable(attachedDatabase, alias);
+  }
+}
+
+class RideWeatherRow extends DataClass implements Insertable<RideWeatherRow> {
+  final int trackId;
+
+  /// The ride's end when it was fetched: a continued ride ends later and is
+  /// fetched again.
+  final DateTime rideEndedAt;
+  final DateTime fetchedAt;
+
+  /// `RideWeather.toJson`, or null: Open-Meteo has nothing for this ride.
+  final String? data;
+  const RideWeatherRow({
+    required this.trackId,
+    required this.rideEndedAt,
+    required this.fetchedAt,
+    this.data,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['track_id'] = Variable<int>(trackId);
+    map['ride_ended_at'] = Variable<DateTime>(rideEndedAt);
+    map['fetched_at'] = Variable<DateTime>(fetchedAt);
+    if (!nullToAbsent || data != null) {
+      map['data'] = Variable<String>(data);
+    }
+    return map;
+  }
+
+  RideWeathersCompanion toCompanion(bool nullToAbsent) {
+    return RideWeathersCompanion(
+      trackId: Value(trackId),
+      rideEndedAt: Value(rideEndedAt),
+      fetchedAt: Value(fetchedAt),
+      data: data == null && nullToAbsent ? const Value.absent() : Value(data),
+    );
+  }
+
+  factory RideWeatherRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RideWeatherRow(
+      trackId: serializer.fromJson<int>(json['trackId']),
+      rideEndedAt: serializer.fromJson<DateTime>(json['rideEndedAt']),
+      fetchedAt: serializer.fromJson<DateTime>(json['fetchedAt']),
+      data: serializer.fromJson<String?>(json['data']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'trackId': serializer.toJson<int>(trackId),
+      'rideEndedAt': serializer.toJson<DateTime>(rideEndedAt),
+      'fetchedAt': serializer.toJson<DateTime>(fetchedAt),
+      'data': serializer.toJson<String?>(data),
+    };
+  }
+
+  RideWeatherRow copyWith({
+    int? trackId,
+    DateTime? rideEndedAt,
+    DateTime? fetchedAt,
+    Value<String?> data = const Value.absent(),
+  }) => RideWeatherRow(
+    trackId: trackId ?? this.trackId,
+    rideEndedAt: rideEndedAt ?? this.rideEndedAt,
+    fetchedAt: fetchedAt ?? this.fetchedAt,
+    data: data.present ? data.value : this.data,
+  );
+  RideWeatherRow copyWithCompanion(RideWeathersCompanion data) {
+    return RideWeatherRow(
+      trackId: data.trackId.present ? data.trackId.value : this.trackId,
+      rideEndedAt: data.rideEndedAt.present
+          ? data.rideEndedAt.value
+          : this.rideEndedAt,
+      fetchedAt: data.fetchedAt.present ? data.fetchedAt.value : this.fetchedAt,
+      data: data.data.present ? data.data.value : this.data,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RideWeatherRow(')
+          ..write('trackId: $trackId, ')
+          ..write('rideEndedAt: $rideEndedAt, ')
+          ..write('fetchedAt: $fetchedAt, ')
+          ..write('data: $data')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(trackId, rideEndedAt, fetchedAt, data);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RideWeatherRow &&
+          other.trackId == this.trackId &&
+          other.rideEndedAt == this.rideEndedAt &&
+          other.fetchedAt == this.fetchedAt &&
+          other.data == this.data);
+}
+
+class RideWeathersCompanion extends UpdateCompanion<RideWeatherRow> {
+  final Value<int> trackId;
+  final Value<DateTime> rideEndedAt;
+  final Value<DateTime> fetchedAt;
+  final Value<String?> data;
+  const RideWeathersCompanion({
+    this.trackId = const Value.absent(),
+    this.rideEndedAt = const Value.absent(),
+    this.fetchedAt = const Value.absent(),
+    this.data = const Value.absent(),
+  });
+  RideWeathersCompanion.insert({
+    this.trackId = const Value.absent(),
+    required DateTime rideEndedAt,
+    required DateTime fetchedAt,
+    this.data = const Value.absent(),
+  }) : rideEndedAt = Value(rideEndedAt),
+       fetchedAt = Value(fetchedAt);
+  static Insertable<RideWeatherRow> custom({
+    Expression<int>? trackId,
+    Expression<DateTime>? rideEndedAt,
+    Expression<DateTime>? fetchedAt,
+    Expression<String>? data,
+  }) {
+    return RawValuesInsertable({
+      if (trackId != null) 'track_id': trackId,
+      if (rideEndedAt != null) 'ride_ended_at': rideEndedAt,
+      if (fetchedAt != null) 'fetched_at': fetchedAt,
+      if (data != null) 'data': data,
+    });
+  }
+
+  RideWeathersCompanion copyWith({
+    Value<int>? trackId,
+    Value<DateTime>? rideEndedAt,
+    Value<DateTime>? fetchedAt,
+    Value<String?>? data,
+  }) {
+    return RideWeathersCompanion(
+      trackId: trackId ?? this.trackId,
+      rideEndedAt: rideEndedAt ?? this.rideEndedAt,
+      fetchedAt: fetchedAt ?? this.fetchedAt,
+      data: data ?? this.data,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (trackId.present) {
+      map['track_id'] = Variable<int>(trackId.value);
+    }
+    if (rideEndedAt.present) {
+      map['ride_ended_at'] = Variable<DateTime>(rideEndedAt.value);
+    }
+    if (fetchedAt.present) {
+      map['fetched_at'] = Variable<DateTime>(fetchedAt.value);
+    }
+    if (data.present) {
+      map['data'] = Variable<String>(data.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RideWeathersCompanion(')
+          ..write('trackId: $trackId, ')
+          ..write('rideEndedAt: $rideEndedAt, ')
+          ..write('fetchedAt: $fetchedAt, ')
+          ..write('data: $data')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -2663,6 +3030,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final $SyncMetaTable syncMeta = $SyncMetaTable(this);
   late final $SavedRoutesTable savedRoutes = $SavedRoutesTable(this);
+  late final $RideWeathersTable rideWeathers = $RideWeathersTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2673,6 +3041,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     syncRemoteFiles,
     syncMeta,
     savedRoutes,
+    rideWeathers,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -2682,6 +3051,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('track_points', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'tracks',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('ride_weathers', kind: UpdateKind.delete)],
     ),
   ]);
 }
@@ -2744,6 +3120,24 @@ final class $$TracksTableReferences
     ).filter((f) => f.trackId.id.sqlEquals($_itemColumn<int>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_trackPointsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$RideWeathersTable, List<RideWeatherRow>>
+  _rideWeathersRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.rideWeathers,
+    aliasName: $_aliasNameGenerator(db.tracks.id, db.rideWeathers.trackId),
+  );
+
+  $$RideWeathersTableProcessedTableManager get rideWeathersRefs {
+    final manager = $$RideWeathersTableTableManager(
+      $_db,
+      $_db.rideWeathers,
+    ).filter((f) => f.trackId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_rideWeathersRefsTable($_db));
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -2860,6 +3254,31 @@ class $$TracksTableFilterComposer
           }) => $$TrackPointsTableFilterComposer(
             $db: $db,
             $table: $db.trackPoints,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> rideWeathersRefs(
+    Expression<bool> Function($$RideWeathersTableFilterComposer f) f,
+  ) {
+    final $$RideWeathersTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.rideWeathers,
+      getReferencedColumn: (t) => t.trackId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RideWeathersTableFilterComposer(
+            $db: $db,
+            $table: $db.rideWeathers,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -3069,6 +3488,31 @@ class $$TracksTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> rideWeathersRefs<T extends Object>(
+    Expression<T> Function($$RideWeathersTableAnnotationComposer a) f,
+  ) {
+    final $$RideWeathersTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.rideWeathers,
+      getReferencedColumn: (t) => t.trackId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RideWeathersTableAnnotationComposer(
+            $db: $db,
+            $table: $db.rideWeathers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$TracksTableTableManager
@@ -3084,7 +3528,7 @@ class $$TracksTableTableManager
           $$TracksTableUpdateCompanionBuilder,
           (Track, $$TracksTableReferences),
           Track,
-          PrefetchHooks Function({bool trackPointsRefs})
+          PrefetchHooks Function({bool trackPointsRefs, bool rideWeathersRefs})
         > {
   $$TracksTableTableManager(_$AppDatabase db, $TracksTable table)
     : super(
@@ -3179,31 +3623,63 @@ class $$TracksTableTableManager
                     (e.readTable(table), $$TracksTableReferences(db, table, e)),
               )
               .toList(),
-          prefetchHooksCallback: ({trackPointsRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [if (trackPointsRefs) db.trackPoints],
-              addJoins: null,
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (trackPointsRefs)
-                    await $_getPrefetchedData<Track, $TracksTable, TrackPoint>(
-                      currentTable: table,
-                      referencedTable: $$TracksTableReferences
-                          ._trackPointsRefsTable(db),
-                      managerFromTypedResult: (p0) => $$TracksTableReferences(
-                        db,
-                        table,
-                        p0,
-                      ).trackPointsRefs,
-                      referencedItemsForCurrentItem: (item, referencedItems) =>
-                          referencedItems.where((e) => e.trackId == item.id),
-                      typedResults: items,
-                    ),
-                ];
+          prefetchHooksCallback:
+              ({trackPointsRefs = false, rideWeathersRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (trackPointsRefs) db.trackPoints,
+                    if (rideWeathersRefs) db.rideWeathers,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (trackPointsRefs)
+                        await $_getPrefetchedData<
+                          Track,
+                          $TracksTable,
+                          TrackPoint
+                        >(
+                          currentTable: table,
+                          referencedTable: $$TracksTableReferences
+                              ._trackPointsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$TracksTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).trackPointsRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.trackId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
+                      if (rideWeathersRefs)
+                        await $_getPrefetchedData<
+                          Track,
+                          $TracksTable,
+                          RideWeatherRow
+                        >(
+                          currentTable: table,
+                          referencedTable: $$TracksTableReferences
+                              ._rideWeathersRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$TracksTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).rideWeathersRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.trackId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -3220,7 +3696,7 @@ typedef $$TracksTableProcessedTableManager =
       $$TracksTableUpdateCompanionBuilder,
       (Track, $$TracksTableReferences),
       Track,
-      PrefetchHooks Function({bool trackPointsRefs})
+      PrefetchHooks Function({bool trackPointsRefs, bool rideWeathersRefs})
     >;
 typedef $$TrackPointsTableCreateCompanionBuilder =
     TrackPointsCompanion Function({
@@ -3235,6 +3711,7 @@ typedef $$TrackPointsTableCreateCompanionBuilder =
       Value<double?> cadenceRpm,
       Value<int?> power,
       Value<bool?> speedFromSensor,
+      Value<double?> motionForward,
     });
 typedef $$TrackPointsTableUpdateCompanionBuilder =
     TrackPointsCompanion Function({
@@ -3249,6 +3726,7 @@ typedef $$TrackPointsTableUpdateCompanionBuilder =
       Value<double?> cadenceRpm,
       Value<int?> power,
       Value<bool?> speedFromSensor,
+      Value<double?> motionForward,
     });
 
 final class $$TrackPointsTableReferences
@@ -3330,6 +3808,11 @@ class $$TrackPointsTableFilterComposer
 
   ColumnFilters<bool> get speedFromSensor => $composableBuilder(
     column: $table.speedFromSensor,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get motionForward => $composableBuilder(
+    column: $table.motionForward,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3416,6 +3899,11 @@ class $$TrackPointsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<double> get motionForward => $composableBuilder(
+    column: $table.motionForward,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$TracksTableOrderingComposer get trackId {
     final $$TracksTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -3483,6 +3971,11 @@ class $$TrackPointsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<double> get motionForward => $composableBuilder(
+    column: $table.motionForward,
+    builder: (column) => column,
+  );
+
   $$TracksTableAnnotationComposer get trackId {
     final $$TracksTableAnnotationComposer composer = $composerBuilder(
       composer: this,
@@ -3546,6 +4039,7 @@ class $$TrackPointsTableTableManager
                 Value<double?> cadenceRpm = const Value.absent(),
                 Value<int?> power = const Value.absent(),
                 Value<bool?> speedFromSensor = const Value.absent(),
+                Value<double?> motionForward = const Value.absent(),
               }) => TrackPointsCompanion(
                 id: id,
                 trackId: trackId,
@@ -3558,6 +4052,7 @@ class $$TrackPointsTableTableManager
                 cadenceRpm: cadenceRpm,
                 power: power,
                 speedFromSensor: speedFromSensor,
+                motionForward: motionForward,
               ),
           createCompanionCallback:
               ({
@@ -3572,6 +4067,7 @@ class $$TrackPointsTableTableManager
                 Value<double?> cadenceRpm = const Value.absent(),
                 Value<int?> power = const Value.absent(),
                 Value<bool?> speedFromSensor = const Value.absent(),
+                Value<double?> motionForward = const Value.absent(),
               }) => TrackPointsCompanion.insert(
                 id: id,
                 trackId: trackId,
@@ -3584,6 +4080,7 @@ class $$TrackPointsTableTableManager
                 cadenceRpm: cadenceRpm,
                 power: power,
                 speedFromSensor: speedFromSensor,
+                motionForward: motionForward,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -4222,6 +4719,301 @@ typedef $$SavedRoutesTableProcessedTableManager =
       SavedRoute,
       PrefetchHooks Function()
     >;
+typedef $$RideWeathersTableCreateCompanionBuilder =
+    RideWeathersCompanion Function({
+      Value<int> trackId,
+      required DateTime rideEndedAt,
+      required DateTime fetchedAt,
+      Value<String?> data,
+    });
+typedef $$RideWeathersTableUpdateCompanionBuilder =
+    RideWeathersCompanion Function({
+      Value<int> trackId,
+      Value<DateTime> rideEndedAt,
+      Value<DateTime> fetchedAt,
+      Value<String?> data,
+    });
+
+final class $$RideWeathersTableReferences
+    extends BaseReferences<_$AppDatabase, $RideWeathersTable, RideWeatherRow> {
+  $$RideWeathersTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $TracksTable _trackIdTable(_$AppDatabase db) => db.tracks.createAlias(
+    $_aliasNameGenerator(db.rideWeathers.trackId, db.tracks.id),
+  );
+
+  $$TracksTableProcessedTableManager get trackId {
+    final $_column = $_itemColumn<int>('track_id')!;
+
+    final manager = $$TracksTableTableManager(
+      $_db,
+      $_db.tracks,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_trackIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$RideWeathersTableFilterComposer
+    extends Composer<_$AppDatabase, $RideWeathersTable> {
+  $$RideWeathersTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<DateTime> get rideEndedAt => $composableBuilder(
+    column: $table.rideEndedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get fetchedAt => $composableBuilder(
+    column: $table.fetchedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get data => $composableBuilder(
+    column: $table.data,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$TracksTableFilterComposer get trackId {
+    final $$TracksTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.trackId,
+      referencedTable: $db.tracks,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TracksTableFilterComposer(
+            $db: $db,
+            $table: $db.tracks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$RideWeathersTableOrderingComposer
+    extends Composer<_$AppDatabase, $RideWeathersTable> {
+  $$RideWeathersTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<DateTime> get rideEndedAt => $composableBuilder(
+    column: $table.rideEndedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get fetchedAt => $composableBuilder(
+    column: $table.fetchedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get data => $composableBuilder(
+    column: $table.data,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$TracksTableOrderingComposer get trackId {
+    final $$TracksTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.trackId,
+      referencedTable: $db.tracks,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TracksTableOrderingComposer(
+            $db: $db,
+            $table: $db.tracks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$RideWeathersTableAnnotationComposer
+    extends Composer<_$AppDatabase, $RideWeathersTable> {
+  $$RideWeathersTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<DateTime> get rideEndedAt => $composableBuilder(
+    column: $table.rideEndedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get fetchedAt =>
+      $composableBuilder(column: $table.fetchedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get data =>
+      $composableBuilder(column: $table.data, builder: (column) => column);
+
+  $$TracksTableAnnotationComposer get trackId {
+    final $$TracksTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.trackId,
+      referencedTable: $db.tracks,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TracksTableAnnotationComposer(
+            $db: $db,
+            $table: $db.tracks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$RideWeathersTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $RideWeathersTable,
+          RideWeatherRow,
+          $$RideWeathersTableFilterComposer,
+          $$RideWeathersTableOrderingComposer,
+          $$RideWeathersTableAnnotationComposer,
+          $$RideWeathersTableCreateCompanionBuilder,
+          $$RideWeathersTableUpdateCompanionBuilder,
+          (RideWeatherRow, $$RideWeathersTableReferences),
+          RideWeatherRow,
+          PrefetchHooks Function({bool trackId})
+        > {
+  $$RideWeathersTableTableManager(_$AppDatabase db, $RideWeathersTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RideWeathersTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$RideWeathersTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$RideWeathersTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> trackId = const Value.absent(),
+                Value<DateTime> rideEndedAt = const Value.absent(),
+                Value<DateTime> fetchedAt = const Value.absent(),
+                Value<String?> data = const Value.absent(),
+              }) => RideWeathersCompanion(
+                trackId: trackId,
+                rideEndedAt: rideEndedAt,
+                fetchedAt: fetchedAt,
+                data: data,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> trackId = const Value.absent(),
+                required DateTime rideEndedAt,
+                required DateTime fetchedAt,
+                Value<String?> data = const Value.absent(),
+              }) => RideWeathersCompanion.insert(
+                trackId: trackId,
+                rideEndedAt: rideEndedAt,
+                fetchedAt: fetchedAt,
+                data: data,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable(table),
+                  $$RideWeathersTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({trackId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (trackId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.trackId,
+                                referencedTable: $$RideWeathersTableReferences
+                                    ._trackIdTable(db),
+                                referencedColumn: $$RideWeathersTableReferences
+                                    ._trackIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$RideWeathersTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $RideWeathersTable,
+      RideWeatherRow,
+      $$RideWeathersTableFilterComposer,
+      $$RideWeathersTableOrderingComposer,
+      $$RideWeathersTableAnnotationComposer,
+      $$RideWeathersTableCreateCompanionBuilder,
+      $$RideWeathersTableUpdateCompanionBuilder,
+      (RideWeatherRow, $$RideWeathersTableReferences),
+      RideWeatherRow,
+      PrefetchHooks Function({bool trackId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -4236,4 +5028,6 @@ class $AppDatabaseManager {
       $$SyncMetaTableTableManager(_db, _db.syncMeta);
   $$SavedRoutesTableTableManager get savedRoutes =>
       $$SavedRoutesTableTableManager(_db, _db.savedRoutes);
+  $$RideWeathersTableTableManager get rideWeathers =>
+      $$RideWeathersTableTableManager(_db, _db.rideWeathers);
 }

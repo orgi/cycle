@@ -1,3 +1,4 @@
+import 'package:cycle/core/metrics/elevation.dart';
 import 'package:cycle/features/tracks/presentation/widgets/speed_color.dart';
 import 'package:cycle/core/db/database.dart';
 import 'package:cycle/features/tracks/presentation/widgets/track_segments.dart';
@@ -130,6 +131,44 @@ void main() {
     test('nothing to colour with fewer than two places', () {
       expect(RideSpeedTrack.of(const []).bands, isEmpty);
       expect(RideSpeedTrack.of([pt(0, 43, 10), pt(1, 43, 10)]).bands, isEmpty);
+    });
+  });
+
+  group('profileSpeedBands', () {
+    test('a live profile in the same colours as a saved ride', () {
+      // 1 km climbing at 8 km/h, 1 km down at 55 km/h.
+      final profile = ElevationProfile([
+        for (var i = 0; i <= 20; i++)
+          ProfilePoint(i * 100.0, i <= 10 ? 500.0 + i * 10 : 700.0 - i * 10,
+              speedMps: (i <= 10 ? 8 : 55) / 3.6),
+      ]);
+      final bands = profileSpeedBands(profile);
+      expect(bands, hasLength(2));
+      expect(bands.first.fromMeters, 0);
+      expect(bands.first.toMeters, bands.last.fromMeters); // no gap
+      expect(bands.last.toMeters, 2000);
+      expect(bands.first.argb, speedColorArgb(8));
+      expect(bands.last.argb, speedColorArgb(55));
+    });
+
+    test('no speeds (a route\'s heights): no colours; a point without one '
+        'takes the one before', () {
+      expect(
+          profileSpeedBands(ElevationProfile(const [
+            ProfilePoint(0, 1),
+            ProfilePoint(100, 2),
+          ])),
+          isEmpty);
+      final bands = profileSpeedBands(ElevationProfile(const [
+        ProfilePoint(0, 1), // before the first speed: takes it too
+        ProfilePoint(100, 1, speedMps: 20 / 3.6),
+        ProfilePoint(200, 1),
+        ProfilePoint(300, 1, speedMps: 20 / 3.6),
+      ]));
+      expect(bands, hasLength(1));
+      expect(bands.single.fromMeters, 0);
+      expect(bands.single.toMeters, 300);
+      expect(bands.single.argb, speedColorArgb(20));
     });
   });
 }

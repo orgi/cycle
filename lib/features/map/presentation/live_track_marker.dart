@@ -10,6 +10,9 @@ import 'package:mapsforge_flutter_renderer/ui.dart';
 import 'package:mapsforge_flutter_rendertheme/renderinstruction.dart';
 
 import '../../../core/utils/geo.dart';
+import '../../weather/domain/map_wind.dart';
+import 'map_wind_arrow_painter.dart';
+import 'wind_spot.dart';
 
 /// The ride being recorded, drawn as a line with direction chevrons — **append
 /// only**: a new fix extends the drawing, nothing already on screen moves.
@@ -29,7 +32,7 @@ import '../../../core/utils/geo.dart';
 /// projected once per zoom level, and appended to a cached [ui.Path]. Chevrons
 /// are placed by distance from the track start, so they stay put as it grows;
 /// they're only re-laid when the zoom changes.
-class LiveTrackMarker extends Marker<Object> {
+class LiveTrackMarker extends Marker<Object> implements MapLine {
   LiveTrackMarker({
     required this.color,
     required this.arrowColor,
@@ -69,6 +72,22 @@ class LiveTrackMarker extends Marker<Object> {
 
   /// Number of points drawn.
   int get length => _points.length;
+
+  @override
+  int get lineVersion => _points.length;
+
+  @override
+  void segmentsNear(
+    PixelProjection projection,
+    double x,
+    double y,
+    double radius,
+    SegmentVisitor visit,
+  ) {
+    if (_points.length < 2) return;
+    ensureProjected(projection);
+    visitSegmentsNear(_pixels, x, y, radius, visit);
+  }
 
   /// The newest point, or null while empty.
   ILatLong? get last => _points.isEmpty ? null : _points.last;
@@ -235,6 +254,7 @@ class LivePositionMarker extends Marker<Object> {
   LivePositionMarker({
     required this.fillColor,
     required this.strokeColor,
+    this.haloColor = 0,
     this.radius = 2.2,
     this.strokeWidth = 0.8,
     super.zoomlevelRange,
@@ -242,15 +262,51 @@ class LivePositionMarker extends Marker<Object> {
 
   int fillColor;
   int strokeColor;
+
+  /// A ring around the stroke, 1.5 times as wide; 0 (transparent) draws
+  /// none. A dark one keeps the dot readable over the rain radar, whose
+  /// light blue is close to the dark style's cyan dot.
+  int haloColor;
   final double radius;
   final double strokeWidth;
 
   /// Where to draw the dot; null hides it.
   ILatLong? position;
 
+  /// The wind beside the dot (the layers menu's "Wind arrow"); null draws
+  /// none. A small arrow where the wind blows with its speed further out,
+  /// **beside** the dot: at the place around it clear of [avoid] (the track
+  /// behind, the route ahead), preferring the sides of the direction of
+  /// travel — see [WindSpot]. The same size on screen at every zoom.
+  MapWind? wind;
+
+  /// The lines the wind arrow keeps clear of.
+  List<MapLine> avoid = const [];
+
   int? _zoom;
   double _radiusPx = 0;
   double _strokePx = 0;
+
+  // The wind's speed, laid out once per text/colour: a dark edge, then the
+  // text.
+  (String, int)? _labelFor;
+  ui.Paragraph? _label;
+  ui.Paragraph? _labelEdge;
+
+  // The wind arrow's place around the dot (a bearing), and what it was
+  // chosen for: redone only when the dot, the zoom, a line or the text
+  // changed — not on every frame of a pan.
+  int? _spot;
+  int? _spotKey;
+
+  /// The place the wind arrow was last drawn at, for tests.
+  @visibleForTesting
+  int? get windSpot => _spot;
+
+  static const double _windHead = 9;
+  static const double _windHalfHead = 6.5;
+  static const double _windShaft = 3;
+  static const _windEdge = kMapWindArrowEdge;
 
   @override
   Future<void> changeZoomlevel(int zoomlevel, PixelProjection projection) async {}
@@ -280,11 +336,93 @@ class LivePositionMarker extends Marker<Object> {
     final x = p.x - renderContext.reference.x;
     final y = p.y - renderContext.reference.y;
     final canvas = renderContext.canvas;
+    final w = wind;
+    if (w != null) _paintWind(canvas.expose(), projection, p, x, y, w);
+    if (haloColor != 0) {
+      canvas.drawCircle(x, y, _radiusPx + _strokePx * 2,
+          UiPaint.fill(color: haloColor));
+    }
     canvas.drawCircle(x, y, _radiusPx, UiPaint.fill(color: fillColor));
     if (_strokePx > 0) {
       canvas.drawCircle(x, y, _radiusPx,
           UiPaint.stroke(color: strokeColor, strokeWidth: _strokePx));
     }
+  }
+
+  void _paintWind(
+    ui.Canvas canvas,
+    PixelProjection projection,
+    Mappoint at,
+    double x,
+    double y,
+    MapWind w,
+  ) {
+    final color = ui.Color(w.colorArgb);
+    if (_labelFor != (w.label, w.colorArgb)) {
+      ui.Paragraph text(ui.Paint paint) =>
+          (ui.ParagraphBuilder(ui.ParagraphStyle(maxLines: 1))
+                ..pushStyle(ui.TextStyle(
+                  foreground: paint,
+                  fontSize: 12,
+                  fontWeight: ui.FontWeight.w700,
+                ))
+                ..addText(w.label))
+              .build()
+            ..layout(const ui.ParagraphConstraints(width: 400));
+      _label = text(ui.Paint()..color = color);
+      _labelEdge = text(ui.Paint()
+        ..color = _windEdge
+        ..style = ui.PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..strokeJoin = ui.StrokeJoin.round);
+      _labelFor = (w.label, w.colorArgb);
+    }
+    final label = _label!;
+    final spot = WindSpot(
+      dotRadius: _radiusPx + _strokePx * 2,
+      labelWidth: label.maxIntrinsicWidth,
+      labelHeight: label.height,
+    );
+    final h = w.headingDegrees;
+    final key = Object.hash(
+      _zoom,
+      at.x.round(),
+      at.y.round(),
+      Object.hashAll([
+        for (final l in avoid) Object.hash(identityHashCode(l), l.lineVersion),
+      ]),
+      spot.labelWidth,
+      h == null ? -1 : (h / 45).round() % 8,
+    );
+    if (_spot == null || key != _spotKey) {
+      final segments = <(double, double, double, double)>[];
+      for (final l in avoid) {
+        l.segmentsNear(projection, at.x, at.y, spot.reach,
+            (ax, ay, bx, by) => segments.add((ax, ay, bx, by)));
+      }
+      _spot = spot.choose(segments, headingDegrees: h, current: _spot);
+      _spotKey = key;
+    }
+    final (sx, sy) = spot.arrowAt(_spot!);
+    final (lx, ly) = spot.labelAt(_spot!);
+
+    // The arrow, centred on its place, pointing where the wind blows (north
+    // up, y down).
+    paintMapWindArrow(
+      canvas,
+      ui.Offset(x + sx, y + sy),
+      w.towardDegrees,
+      color,
+      length: WindSpot.arrowLength,
+      head: _windHead,
+      halfHead: _windHalfHead,
+      shaft: _windShaft,
+    );
+    final topLeft = ui.Offset(
+        x + lx - label.maxIntrinsicWidth / 2, y + ly - label.height / 2);
+    canvas
+      ..drawParagraph(_labelEdge!, topLeft)
+      ..drawParagraph(label, topLeft);
   }
 }
 

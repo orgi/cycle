@@ -12,6 +12,7 @@ class RideMetrics {
     this.paused = false,
     this.elevationMeters,
     this.climbMeters = 0,
+    this.gradePercent,
     this.elevationProfile = const ElevationProfile.empty(),
   });
 
@@ -25,6 +26,7 @@ class RideMetrics {
         paused = false,
         elevationMeters = null,
         climbMeters = 0,
+        gradePercent = null,
         elevationProfile = const ElevationProfile.empty();
 
   final double distanceMeters;
@@ -48,6 +50,11 @@ class RideMetrics {
   /// How far this ride has climbed so far (see `RideElevation`).
   final double climbMeters;
 
+  /// The road's gradient where the rider is, whole percent (uphill
+  /// positive), or null: only during a ride, once it has gone far enough
+  /// (see `GradeMeter`).
+  final int? gradePercent;
+
   /// This ride's height over its distance so far.
   final ElevationProfile elevationProfile;
 
@@ -61,6 +68,7 @@ class RideMetrics {
     bool? paused,
     double? elevationMeters,
     double? climbMeters,
+    int? gradePercent,
     ElevationProfile? elevationProfile,
   }) =>
       RideMetrics(
@@ -73,6 +81,7 @@ class RideMetrics {
         paused: paused ?? this.paused,
         elevationMeters: elevationMeters ?? this.elevationMeters,
         climbMeters: climbMeters ?? this.climbMeters,
+        gradePercent: gradePercent ?? this.gradePercent,
         elevationProfile: elevationProfile ?? this.elevationProfile,
       );
 
@@ -93,6 +102,7 @@ class RideMetrics {
       other.paused == paused &&
       other.elevationMeters == elevationMeters &&
       other.climbMeters == climbMeters &&
+      other.gradePercent == gradePercent &&
       other.elevationProfile == elevationProfile;
 
   @override
@@ -106,6 +116,7 @@ class RideMetrics {
         paused,
         elevationMeters,
         climbMeters,
+        gradePercent,
         elevationProfile,
       );
 }

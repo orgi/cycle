@@ -90,6 +90,24 @@ app's `MaterialApp`/`Material`, or they look for an ancestor/theme of the wrong 
 `package:flutter/widgets.dart` — those files used no Cupertino class, only the widgets that
 library re-exports. Drop this patch with the others once upstream has migrated.
 
+## Patch 7 — no "No data available" tiles (Radl 0.29.1)
+
+A tile the renderer has nothing for — outside the installed map's area, e.g. Austria when
+zoomed out over Bavaria — was stored as `ImageHelper().createNoDataBitmap()`: a grey frame
+with a red "No data available" in the middle, so the map's edge showed rows of grey
+squares and cut-off red text (seen on the iPhone with the radar over the Alps). In
+`lib/src/tile/tile_job_queue.dart` such a tile is now an empty picture (`_emptyTile()`, a new
+empty recording each time — clones would share one `ui.Picture`, and disposing one would
+dispose it for all), so the background behind the map shows.
+
+Such a tile is now also **emitted** (`_emitTileSetBatched`) like a rendered one. Upstream
+only emitted after a tile with data, so a view with *no* tile of the map — zoomed out or
+moved wholly past its edge — was never emitted: the screen kept the previous tile set,
+drawn as if the camera were still where it was rendered. Seen on the emulator with only the
+Monaco demo map and the GPS at Murnau: Monaco's sea and streets centred on the dot (under the
+rain radar, which was at Murnau). Drop it with the others, or keep it if upstream still
+draws the frame / skips the emit.
+
 ## Removing this
 
 Delete the `dependency_overrides: mapsforge_flutter` block in the root `pubspec.yaml`

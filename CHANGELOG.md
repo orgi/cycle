@@ -8,6 +8,338 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-18
+
+### Added
+- The gradient from the phone's motion sensors, like a spirit-level app: once the
+  phone's mount is set up for a bike (its settings → Power estimate → "Gradient from the
+  phone": a reading, the bike turned round, another — any floor will do), GRADE, POWER
+  and each ride's power estimate take the slope from the phone instead of the GPS heights.
+  It follows the road at once, without the GPS heights' noise (on the A33 often metres
+  from one fix to the next), and POWER sees speeding up and braking the moment they
+  happen. Braking isn't read as a slope (the speed's change is taken off, and with a
+  gyroscope the bike's pitch is followed in between); leaning into a bend isn't read as
+  pitching. What's left of the zero — the rider squashing the tyres or a suspension fork —
+  is measured against the GPS heights over each ride and remembered for the bike. A phone
+  taken out of its mount is noticed and the GPS gradient is used until it's back. Works
+  without a gyroscope too, a little slower to follow. Nothing of it leaves the phone; the
+  sensors run only while a set-up bike is active and the app is in the foreground.
+- Rides keep the phone's forward force with each point, so a ride's power card uses the
+  phone's gradient too — also on another phone after a sync (older versions ignore it).
+  The ride database moves to schema 8 (backed up before the upgrade, as always).
+
+## [0.33.0] - 2026-12-18
+
+### Added
+- Rain forecast for the next 2 hours, on the radar: layers menu → "Rain forecast (2 h)"
+  (or "Show the forecast" in the radar's sheet). A bar over the bottom tiles goes from
+  the radar picture to 2 hours ahead in 5-minute steps; drag it, or play it. It's DWD's
+  own nowcast, made from the picture shown, so it reaches only as far as DWD's radars.
+  The credit line shows "Forecast 15:40" in light blue while it's on. It closes when a
+  ride starts.
+
+### Changed
+- A ride's estimated power is shown as tiles like its other stats (average, best 1, 5
+  and 20 minutes, work, food energy) instead of sentences. Work in kJ and food energy in
+  kcal come out almost the same number, and that's correct: muscles turn only about a
+  quarter of the food energy into work, and 1 kcal is 4.184 kJ. The card now says so.
+- A power meter's tiles are called "Avg power (meter)" and "Max power (meter)", and the
+  meter's average is over the moving time, like the estimate and the average speed
+  (stops no longer pull it down). The meter's sentence in the estimate's card is gone; it
+  repeated those tiles with a different average.
+
+## [0.32.0] - 2026-12-15
+
+### Changed
+- The rain radar now comes from DWD (Deutscher Wetterdienst) — Germany and ~150 km around
+  it — every 5 minutes instead of 15, 5-10 minutes after its time instead of 12, and
+  1 km sharp. It's the picture DWD's own radar map shows. On 14 Dec 2026 the European
+  composite drawn before showed rain in Alpine valleys where every rain gauge stayed dry
+  and missed light rain that fell elsewhere; DWD's agreed with 75 of 90 gauges in southern
+  Bavaria, the European one with 57-63. Beyond DWD's radars (Vienna, Graz, Carinthia,
+  South Tyrol…) the European picture (EUMETNET) is still drawn, and downloaded only while
+  the map shows such places. The credit line says whose picture is shown.
+
+### Added
+- Settings → About links to Radl's GitHub page: "Questions, ideas, problems" opens the
+  issues page, the one place to report a problem, suggest an idea or ask a question (each
+  through its own short form), and "Source code" opens the repository. If no browser can
+  open a link, the address is shown instead.
+
+## [0.31.0] - 2026-12-14
+
+### Added
+- Wheel sets: a bike can have several sets of wheels (e.g. summer wheels and winter wheels
+  with spikes), each with its own tyres, wheel circumference and extra weight. Bike
+  settings → Wheel sets; switch with one tap there or from the bike chip on the map. While
+  a set is on, the power estimate uses its tyres and weight and a speed sensor its wheel
+  size. Every switch is logged with its date (correctable, like a chain swap), so each ride
+  keeps the wheels it was ridden on — its power estimate too, after the wheels are changed
+  back — and each set shows how far it has been ridden. Wheel sets sync with the bikes.
+
+## [0.30.0] - 2026-12-14
+
+### Added
+- Tyres for the power estimate: each bike's settings have a "Tyres" choice (race,
+  all-season, gravel, touring, knobbly or spikes). How hard a bike rolls depends on its
+  tyres far more than on the kind of bike: spikes roll with almost four times a race tyre's
+  resistance, about 55 W more at 25 km/h. Until set, a bike has its kind's typical tyres.
+- Gravel and trekking bikes are two kinds now: a gravel bike (drop bar) pushes less air
+  than a trekking or fitness bike (flat bar). A bike that was "Gravel / trekking" is a
+  gravel bike now — pick "Trekking / fitness" for a flat-bar bike.
+
+### Fixed
+- A phone with an older Radl could undo a bike setting it doesn't know yet (such as the
+  new tyres, or a newer home-screen tile) on every phone through sync. The full copy of a
+  bike's settings now wins over the one the older app wrote back.
+
+## [0.29.1] - 2026-12-14
+
+### Fixed
+- The rain radar showed rain where it was dry on the ground: it drew the strongest echo
+  anywhere in the air above a place, which in winter is often snow or rain aloft that never
+  reaches the ground (on 14 Dec 2026 it had rain all over Munich while it was dry there and
+  the DWD app showed the rain 15-20 km further south). It now shows the rain reaching the
+  ground, as the DWD app does. That picture comes every 15 minutes instead of 5, about 12
+  minutes after its time, so the radar is up to ~28 minutes old (amber from 30).
+- Tiles beyond the installed map's area no longer show grey frames with a red "No data
+  available" — they stay the map's background colour.
+- A map view entirely outside the installed map (zoomed out or moved past its edge) kept
+  showing the tiles of the place before, drawn around your position as if you were still
+  there; it now shows the background (and the radar over it).
+
+## [0.29.0] - 2026-12-14
+
+### Added
+- Best efforts in a ride's Power section: your best average power over 1, 5 and 20 minutes
+  (as many as fit into the ride). Like the average, they count the time you were moving:
+  a stop at a red light doesn't end an effort, and coasting counts as 0 W.
+- With a power meter on the ride, its highest reading: "max … W" beside its average in the
+  Power section, and a "Max power" tile among the ride's stats.
+
+### Fixed
+- The power estimate on rides with GPS fixes several seconds apart (older rides): jumpy
+  GPS heights could make a fast descent read as a hard climb, so the average came out far
+  too high. The gradient now uses at least 15 fixes and ignores a lone jump of the height.
+- A short GPS speed glitch no longer adds watts to the seconds around it.
+
+## [0.28.0] - 2026-12-14
+
+### Added
+- A POWER home tile with an estimate of what you're putting into the pedals, for riders
+  without a power meter (add "Power (estimated)" in the layout editor). It reckons from
+  your speed, the gradient (the followed route's where you're on one, else from the GPS
+  heights while recording), the wind (from the TEMP and WIND tiles' weather request, at
+  your height above the road) and the weight of you and your bike. Rounded to 5 W and
+  averaged over a few seconds; 0 W when rolling downhill. With a power meter linked, the
+  tile shows the meter's reading instead.
+- Tap the tile for what the estimate is made of: watts for climbing, air, rolling, speeding
+  up, and chain and gears, plus the speed, gradient and wind it used. You can set your
+  weight from there and open the bike's settings.
+- Your weight (Settings → Bikes, 75 kg until set; stays on this phone). Each bike also has
+  a kind (road bike, gravel / trekking, mountain bike, city / upright, e-bike — on an
+  e-bike the estimate is you and the motor together), which sets how much air and rolling
+  resistance the estimate counts, and a weight ("Typical" for its kind until set). Both are under "Power estimate" in the bike's settings and sync with the
+  other bike settings.
+- A Power section on a ride's Stats tab: the average while moving, the work in kJ and about
+  the same in kcal burnt, and what it went into (air, climbing, rolling, speeding up). It
+  uses the ride's bike, the gradient from its heights and, with "Weather for rides" on,
+  the wind along the way. With a power meter on the ride, its average is shown beside the
+  estimate. Car or train rides, and anything faster than anyone pedals, get no estimate;
+  a short GPS glitch is left out of it.
+
+### Fixed
+- The WIND tile's description in the layout editor now matches its colours: the more of
+  the wind is in your face, the redder; the more is from behind, the greener.
+
+## [0.27.0] - 2026-12-14
+
+### Added
+- Weather for your rides (Settings → Data → "Weather for rides", off by default). Once a ride
+  ends, Radl fetches the temperature, wind and rain during it from Open-Meteo. Past rides
+  get theirs too, newest first, a few at a time while the app is open and you're not
+  recording. Settings shows how many rides are still waiting.
+- A Weather section on a ride's Stats tab:
+  - low, high and average temperature;
+  - average wind with its direction and the strongest gust;
+  - how much of the time the wind was against you, across or behind you, and how strong
+    it was against you (or pushing) on average;
+  - how much rain or snow fell while you rode.
+- Wind arrows along the track on a ride's map. They point where the wind blew at the moment
+  you were there, coloured like the WIND tile: red against you, green behind, white across.
+  They sit just to the right of the way you rode, so they don't cover the track, and on a
+  road ridden out and back each way's arrows have their own side. A key explains the
+  colours, and a button hides the arrows. A point picked on the map or
+  the elevation profile also shows its temperature and wind.
+
+### Privacy
+- With "Weather for rides" on, Radl sends Open-Meteo a few places along each ride (about one
+  every 10 km, snapped to a ~2 km grid, with the height to 10 m) and the ride's hours, past
+  rides included. Nothing is sent while the setting is off. The weather stays on the phone
+  and isn't synced: each phone fetches its own.
+
+## [0.26.1] - 2026-12-13
+
+### Fixed
+- The wind arrow at your position no longer covers the route ahead (into a headwind) or the
+  track behind (with a tailwind). It now sits beside the dot, at a place clear of the
+  recorded track, the followed route and the way you're riding, preferring your right. It
+  points wherever the wind blows and stays put while that place stays clear.
+
+## [0.26.0] - 2026-12-13
+
+### Changed
+- The wind arrow on the map is now a small arrow right beside your position, instead of the
+  large one below the top tiles. It sits on the side the wind comes from and points at you
+  (the wind blowing onto you), with the wind speed next to it. It moves and zooms with the
+  map; north is still up.
+- Wind colours now show how much of the wind is into your face or behind you, not just its
+  side. The more headwind, the deeper the colour: amber, then red (full at 20 km/h of it).
+  The more tailwind, the greener. A wind straight from the side stays neutral. This applies
+  to the WIND and TEMP/WIND tiles, the arrow at your position, the weather details and the
+  wind arrows of the forecast along a route.
+- The weather details say how much of the wind is head-on or pushing, e.g. "Riding W: from
+  behind (25 km/h pushing)".
+
+## [0.25.0] - 2026-12-13
+
+### Added
+- A wind arrow on the map (layers menu → "Wind arrow", or Settings → Appearance): a
+  see-through arrow at the right below the top tiles, pointing where the wind blows with north
+  up, the wind speed under it. While riding it's red into your face, amber from the side and
+  green from behind; standing it's white. It works standing still too (the tiles' arrows need a
+  direction of travel). Tap: the weather details. Same Open-Meteo request as TEMP and WIND.
+
+### Changed
+- AVG/MAX and the temperature + wind tile now look like CHAIN: one value big, the other small
+  at the right of the label line.
+  - AVG/MAX: AVG big (as on the AVG tile), "MAX 41.26" small.
+  - TEMP/WIND (was AIR): the temperature big; the wind small with its arrow, coloured by the
+    side it hits you from ("W 18 km/h" when standing). Its "Open-Meteo" credit is now on the
+    map's credit line, beside OpenStreetMap's.
+
+## [0.24.0] - 2026-12-12
+
+### Added
+- The route's elevation profile (ROUTE) shows the gradient where you are on the route, from
+  the route's own heights (Komoot & co. plan with a terrain model): no GPS jitter and no lag,
+  it changes as the road does. Ridden the other way (the route backwards, or the way back of
+  an out-and-back), it's turned round. None while you're off the route.
+- While you follow a route with heights, the RIDE profile's GRADE is the route's too; off the
+  route, or without one, it's the GPS's as before.
+
+### Changed
+- The ROUTE profile's header: TO GO with the climb and distance still to go, then GRADE, in
+  the same style as the RIDE profile's.
+
+## [0.23.0] - 2026-12-12
+
+### Added
+- Combined tiles, so fewer tiles show the same (add them in the layout editor):
+  - AVG/MAX: the average and the top speed in one tile (one decimal each, the unit on the
+    label line).
+  - AIR: TEMP and WIND in one tile: the temperature, then the wind coloured and pointed as on
+    the WIND tile. Same Open-Meteo request as TEMP and WIND, nothing extra is sent; a tap shows
+    the details.
+- The ride's elevation profile (RIDE) shows the height here (ELEV), the climb so far (CLIMB)
+  and the gradient (GRADE, in %) above the profile, so it can replace the ELEV and CLIMB
+  tiles. The gradient comes from the GPS heights of the last 150 m ridden (GPS heights are too
+  jittery for less), so it lags a little and changes in steps; it shows from about 90 m into
+  a ride.
+- The RIDE profile is coloured by speed like the elevation profile in a ride's details (red
+  slow, through yellow and green, to violet fast).
+
+### Changed
+- On the elevation profiles, the highest and lowest height sit at the right of the chart, at
+  its top and bottom.
+- A tile's label gets smaller instead of running over on a narrow screen.
+
+## [0.22.0] - 2026-12-11
+
+### Added
+- WIND tile: where the wind hits you from right now — red against you, amber from the side,
+  green from behind — with an arrow showing where it blows (the way you ride is up) and its
+  speed. Standing still it says where the wind comes from (e.g. "W"). The direction you ride
+  comes from the last ~25 m of GPS positions. The wind comes with the TEMP tile's Open-Meteo
+  request (nothing extra is sent); a tap shows its speed, gusts and the side in words.
+
+### Changed
+- The route forecast's wind arrows use the same three colours and rule as the WIND tile
+  (amber for wind from the side).
+- The weather details sheet ("Weather here") scrolls on a small screen.
+
+## [0.21.0] - 2026-12-11
+
+### Added
+- Weather along the followed route: a new WEATHER tile (add it in the layout editor) shows
+  rain or snow, the temperature and the wind (red against you, green from behind) where you
+  will be along the rest of the route, with a line like "Rain in 12 km · ~14:35" or "Dry to
+  the end". A tap (or "Weather along the route" in the follow menu) shows it stop by stop,
+  every 5 km. The times come from this ride's average, the route's own plan (Komoot & co.),
+  your recent rides or 25 km/h; before a ride, choose when you leave (now, in 1, 2 or 4 hours,
+  tomorrow 9:00). Forecast by Open-Meteo: only the route's points every 5 km (rounded to about
+  2 km) and their heights are sent, not your position.
+
+## [0.20.0] - 2026-12-11
+
+### Added
+- Snow on the rain radar, like the DWD app: small white stars where it snows, stars and dots
+  where it's sleet, and snow in its own colours (radar sees snow brighter than rain, so it
+  read 1-2 colours too heavy). Rain or snow comes from Open-Meteo's weather model, only for
+  the ~5 km grid cells where the radar sees precipitation; only those cells' centres are
+  sent. Can be switched off in Settings → Appearance.
+- A tap on the radar's credit opens its legend (the colours in mm/h, snow and sleet) and
+  sources.
+
+## [0.19.2] - 2026-12-11
+
+### Changed
+- Rain radar looks like the DWD app's: 15 classes from 0.1 to 150 mm/h, each a flat colour
+  with a sharp edge to the next, instead of a blurred colour gradient, over rain smoothed
+  across a few km — broad bands instead of the radar's 1 km blobs and islands. The lightest
+  drizzle (0.1 mm/h) now shows too. The scale next to the radar's time shows the classes.
+
+## [0.19.1] - 2026-12-11
+
+### Changed
+- Rain radar: the rain is drawn as a smooth field that fades out at its edges, instead of
+  1 km squares.
+- Rain radar: the colours are more see-through, so the streets stay visible even under a
+  downpour, and the location dot gets a dark ring while the radar is on.
+
+## [0.19.0] - 2026-12-10
+
+### Added
+- A TEMP tile for the home screen (long-press a tile, pick "Temperature"): the air
+  temperature where you are, in whole degrees (°F with imperial units), from Open-Meteo's
+  weather models (in Germany DWD's ICON-D2). It's fetched only while the tile is on the home
+  screen and Radl is open: every 15 minutes, or after 5 minutes once you've ridden into
+  another area. Only your position rounded to about 2 km, and your height rounded to 10 m,
+  are sent (the height keeps a valley's temperature from being a mountain's). A tap shows
+  the value with its time, and the source with its link. Without a connection the last value
+  stays for up to 2 hours.
+
+### Changed
+- The small text on a tile's label line (the CHAIN tile's Σ, the TEMP tile's source) gets
+  smaller on a narrow tile instead of being cut off.
+
+### Fixed
+- iPhone: a GPS fix without a valid height counted as 0 m above sea level (ELEV showed 0,
+  and it could count as a climb). It now counts as no height.
+
+## [0.18.0] - 2026-12-10
+
+### Added
+- Rain radar on the map. Turn it on in the map's layers menu (the layers icon, which now
+  also holds "Manage maps…") or in Settings → Appearance. It shows where it's raining now,
+  from light (light blue) to heavy (red, magenta). It comes from EUMETNET's European radar
+  composite, which covers all of Germany and Austria: a new picture every 5 minutes, about
+  4-5 minutes behind real time. Below the stats: the picture's time (amber, with its age,
+  once it's over 15 minutes old) and the radar's credit. Only the part around you is
+  downloaded, and only while Radl is open and the radar is on: a few KB per picture in dry
+  weather, up to ~2 MB an hour in heavy rain. Your position isn't sent anywhere, only which
+  512 km square of the picture to download.
+
 ## [0.17.2] - 2026-12-08
 
 ### Changed
@@ -856,7 +1188,28 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.17.2...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.34.0...HEAD
+[0.34.0]: https://github.com/orgi/cycle/compare/v0.33.0...v0.34.0
+[0.33.0]: https://github.com/orgi/cycle/compare/v0.32.0...v0.33.0
+[0.32.0]: https://github.com/orgi/cycle/compare/v0.31.0...v0.32.0
+[0.31.0]: https://github.com/orgi/cycle/compare/v0.30.0...v0.31.0
+[0.30.0]: https://github.com/orgi/cycle/compare/v0.29.1...v0.30.0
+[0.29.1]: https://github.com/orgi/cycle/compare/v0.29.0...v0.29.1
+[0.29.0]: https://github.com/orgi/cycle/compare/v0.28.0...v0.29.0
+[0.28.0]: https://github.com/orgi/cycle/compare/v0.27.0...v0.28.0
+[0.27.0]: https://github.com/orgi/cycle/compare/v0.26.1...v0.27.0
+[0.26.1]: https://github.com/orgi/cycle/compare/v0.26.0...v0.26.1
+[0.26.0]: https://github.com/orgi/cycle/compare/v0.25.0...v0.26.0
+[0.25.0]: https://github.com/orgi/cycle/compare/v0.24.0...v0.25.0
+[0.24.0]: https://github.com/orgi/cycle/compare/v0.23.0...v0.24.0
+[0.23.0]: https://github.com/orgi/cycle/compare/v0.22.0...v0.23.0
+[0.22.0]: https://github.com/orgi/cycle/compare/v0.21.0...v0.22.0
+[0.21.0]: https://github.com/orgi/cycle/compare/v0.20.0...v0.21.0
+[0.20.0]: https://github.com/orgi/cycle/compare/v0.19.2...v0.20.0
+[0.19.2]: https://github.com/orgi/cycle/compare/v0.19.1...v0.19.2
+[0.19.1]: https://github.com/orgi/cycle/compare/v0.19.0...v0.19.1
+[0.19.0]: https://github.com/orgi/cycle/compare/v0.18.0...v0.19.0
+[0.18.0]: https://github.com/orgi/cycle/compare/v0.17.2...v0.18.0
 [0.17.2]: https://github.com/orgi/cycle/compare/v0.17.1...v0.17.2
 [0.17.1]: https://github.com/orgi/cycle/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/orgi/cycle/compare/v0.16.0...v0.17.0

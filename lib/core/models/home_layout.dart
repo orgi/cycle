@@ -7,18 +7,49 @@ enum HomeTile {
   distance('dist', 'DIST', 'Distance', 'Distance of the ride'),
   avgSpeed('avg', 'AVG', 'Average speed', 'Average moving speed'),
   maxSpeed('max', 'MAX', 'Top speed', 'Fastest speed of the ride'),
+  avgMaxSpeed('avg_max', 'AVG/MAX', 'Average + top speed',
+      'AVG with MAX small beside its label, like CHAIN\'s total: the average '
+          'moving speed, and the fastest of the ride'),
   elevation('elev', 'ELEV', 'Elevation', 'Current height above sea level'),
   climb('climb', 'CLIMB', 'Climb', 'How far up this ride has gone'),
   heartRate('hr', 'HR', 'Heart rate', 'From a heart-rate sensor'),
   cadence('cad', 'CAD', 'Cadence', 'From a cadence sensor'),
   power('pwr', 'PWR', 'Power', 'From a power meter'),
+  estPower('est_power', 'POWER', 'Power (estimated)',
+      'Roughly what you put in, from your speed, the gradient, the wind '
+          '(from Open-Meteo, gets your area, about 2 km) and your and the '
+          'bike\'s weight (Settings) — give or take 20 % or more. A power '
+          'meter\'s reading instead while one is linked. Tap: what it\'s '
+          'made of'),
   chain('chain', 'CHAIN', 'Chain',
       'Since waxing, and Σ in total, of the chain on the bike. Tap: chains'),
+  temperature('temp', 'TEMP', 'Temperature',
+      'Air temperature where you are, from Open-Meteo (gets your area, '
+          'about 2 km). Tap: details'),
+  wind('wind', 'WIND', 'Wind',
+      'The wind where you are; the arrow shows where it blows. Riding, the '
+          'more of it into your face the redder, the more from behind the '
+          'greener. From Open-Meteo (gets your area, about 2 km). Tap: '
+          'details'),
+  tempWind('temp_wind', 'TEMP/WIND', 'Temperature + wind',
+      'TEMP with the wind small beside its label: its arrow and speed, '
+          'coloured by where it hits you from. From Open-Meteo (gets your '
+          'area, about 2 km). Tap: details'),
   rideProfile('ride_profile', 'RIDE', 'Ride elevation profile',
-      'Height from the start of the ride until now',
+      'Height from the start of the ride until now, coloured by speed, with '
+          'the height here, the climb so far and the gradient (from the '
+          'phone\'s motion sensors once its mount is set up in the bike\'s '
+          'settings; else on a followed route with heights the route\'s, else '
+          'from the GPS over the last 150 m)',
       wide: true),
   routeProfile('route_profile', 'ROUTE', 'Route elevation profile',
-      'Height along the whole followed route, and where you are',
+      'Height along the whole followed route and where you are on it, with '
+          'the climb and distance still to go and the gradient here',
+      wide: true),
+  routeWeather('route_weather', 'WEATHER', 'Weather along the route',
+      'Forecast where you will be on the followed route: rain or snow, '
+          'temperature, wind (from Open-Meteo, gets the route\'s points '
+          'every 5 km). Tap: details',
       wide: true);
 
   const HomeTile(this.id, this.label, this.title, this.description,

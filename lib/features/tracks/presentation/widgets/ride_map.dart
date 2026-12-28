@@ -11,11 +11,15 @@ import 'package:mapsforge_flutter_core/utils.dart';
 import '../../../../core/db/database.dart';
 import '../../../../core/services/settings/app_settings.dart';
 import '../../../../core/utils/geo.dart';
+import '../../../../core/weather/ride_weather.dart';
 import '../../../map/presentation/live_track_marker.dart';
 import '../../../map/presentation/osm_attribution.dart';
 import '../../../map/application/map_render_service.dart';
 import '../../../settings/application/settings_providers.dart';
+import '../../../weather/application/ride_weather_providers.dart';
+import '../../../weather/presentation/wind_arrow.dart';
 import '../../application/track_providers.dart';
+import 'ride_wind_marker.dart';
 import 'speed_color.dart';
 import 'track_segments.dart';
 
@@ -28,15 +32,22 @@ import 'track_segments.dart';
 /// The [selected] point (from the elevation profile) shows as a dot, and the
 /// map pans to it when it's off screen; a tap on the map reports where
 /// ([onMapTap]), so the profile can select the track point there.
+///
+/// With the ride's [weather], small wind arrows run along the track (a
+/// button hides them).
 class RideMap extends ConsumerStatefulWidget {
   const RideMap({
     super.key,
     required this.points,
     this.selected,
     this.onMapTap,
+    this.weather,
   });
 
   final List<TrackPoint> points;
+
+  /// The ride's weather, or null (none fetched, or none to be had).
+  final RideWeather? weather;
 
   /// The point to mark, or null.
   final ({double latitude, double longitude})? selected;
@@ -57,6 +68,7 @@ class _RideMapState extends ConsumerState<RideMap> {
   DefaultMarkerDatastore? _markers;
   MapModel? _markersFor;
   bool _centered = false;
+  bool _showWind = true;
   Size _size = Size.zero;
   StreamSubscription<TapEvent?>? _taps;
 
@@ -89,7 +101,9 @@ class _RideMapState extends ConsumerState<RideMap> {
     super.didUpdateWidget(old);
     // New points (e.g. after "Clean GPS spikes"): redraw the track in place.
     final markers = _markers;
-    if (!identical(old.points, widget.points) && markers != null) {
+    if ((!identical(old.points, widget.points) ||
+            !identical(old.weather, widget.weather)) &&
+        markers != null) {
       markers.clearMarkers();
       _addMarkers(markers);
     }
@@ -179,6 +193,14 @@ class _RideMapState extends ConsumerState<RideMap> {
       strokeColor: 0xFFFFFFFF,
       strokeWidth: 1,
     ));
+    final weather = widget.weather;
+    if (weather != null && _showWind) {
+      markers.addMarker(RideWindArrowsMarker(
+        samples: rideSamplesOf(widget.points),
+        weather: weather,
+        zoomlevelRange: kZoomRange,
+      ));
+    }
     // Last, so it's drawn on top.
     markers.addMarker(_selection);
   }
@@ -256,13 +278,40 @@ class _RideMapState extends ConsumerState<RideMap> {
                     ],
                   ),
                 ),
-                const Positioned(left: 8, top: 8, child: RideSpeedLegend()),
+                Positioned(
+                  left: 8,
+                  top: 8,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const RideSpeedLegend(),
+                      if (widget.weather != null && _showWind) ...[
+                        const SizedBox(height: 4),
+                        const RideWindLegend(),
+                      ],
+                    ],
+                  ),
+                ),
                 Positioned(
                   right: 4,
                   top: 4,
                   child: Column(
                     children: [
                       const _RideMapStyleButton(),
+                      if (widget.weather != null)
+                        _MapButton(
+                          key: const Key('rideMapWind'),
+                          icon: Icons.air,
+                          tooltip: _showWind
+                              ? 'Hide the wind arrows'
+                              : 'Show the wind arrows',
+                          color: _showWind ? Colors.white : Colors.white38,
+                          onPressed: () {
+                            setState(() => _showWind = !_showWind);
+                            markers.clearMarkers();
+                            _addMarkers(markers);
+                          },
+                        ),
                       _MapButton(
                         key: const Key('rideMapFit'),
                         icon: Icons.fit_screen_outlined,
@@ -285,12 +334,18 @@ class _RideMapState extends ConsumerState<RideMap> {
 
 /// A round map button that reads on any map style.
 class _MapButton extends StatelessWidget {
-  const _MapButton(
-      {super.key, required this.icon, required this.tooltip, this.onPressed});
+  const _MapButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    this.onPressed,
+    this.color = Colors.white,
+  });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback? onPressed;
+  final Color color;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -299,7 +354,7 @@ class _MapButton extends StatelessWidget {
           color: Colors.black.withValues(alpha: 0.6),
           shape: const CircleBorder(),
           child: IconButton(
-            icon: Icon(icon, color: Colors.white),
+            icon: Icon(icon, color: color),
             tooltip: tooltip,
             onPressed: onPressed,
           ),
@@ -391,6 +446,46 @@ class RideSpeedLegend extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           const Text('60+ km/h', style: style),
+        ],
+      ),
+    );
+  }
+}
+
+/// The wind arrows' key: their colour is how the wind met the rider there —
+/// red against, green behind, white across — with the weather's credit
+/// (CC BY: next to the data). Dots, not arrows: on the map an arrow's
+/// direction is where the wind blew, north up.
+class RideWindLegend extends StatelessWidget {
+  const RideWindLegend({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    const style = TextStyle(color: Colors.white, fontSize: 11);
+    Widget dot(Color color) => Padding(
+          padding: const EdgeInsets.only(right: 3),
+          child: Icon(Icons.circle, size: 9, color: color),
+        );
+    return Container(
+      key: const Key('rideWindLegend'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('Wind', style: style),
+          const SizedBox(width: 6),
+          dot(kHeadwindColor),
+          const Text('against', style: style),
+          const SizedBox(width: 6),
+          dot(kTailwindColor),
+          const Text('behind', style: style),
+          const SizedBox(width: 6),
+          const Text('· Open-Meteo',
+              style: TextStyle(color: Colors.white60, fontSize: 11)),
         ],
       ),
     );

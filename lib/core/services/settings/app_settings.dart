@@ -1,16 +1,26 @@
 import '../../models/bike_settings.dart';
 
+/// The rider's weight until they set theirs (kg).
+const double kDefaultRiderWeightKg = 75;
+
+/// The weights the setting takes (kg).
+const double kMinRiderWeightKg = 20, kMaxRiderWeightKg = 250;
+
 /// Distance/speed unit system the UI displays in.
 enum UnitSystem {
-  metric('km', 'km/h', 'm'),
-  imperial('mi', 'mph', 'ft');
+  metric('km', 'km/h', 'm', '°C'),
+  imperial('mi', 'mph', 'ft', '°F');
 
-  const UnitSystem(this.distanceLabel, this.speedLabel, this.elevationLabel);
+  const UnitSystem(this.distanceLabel, this.speedLabel, this.elevationLabel,
+      this.temperatureLabel);
   final String distanceLabel;
   final String speedLabel;
 
   /// Heights and climb.
   final String elevationLabel;
+
+  /// Air temperature.
+  final String temperatureLabel;
 }
 
 /// App + map colour scheme. Each restyles the UI, the offline map render theme,
@@ -70,6 +80,11 @@ class AppSettings {
     this.keepScreenOnMinutes = 0,
     this.continueRideWithinMinutes = 30,
     this.placesEnabled = true,
+    this.radarOverlay = false,
+    this.radarSnow = true,
+    this.windArrow = false,
+    this.rideWeather = false,
+    this.riderWeightKg = kDefaultRiderWeightKg,
     this.legacyBikeSettings,
   });
 
@@ -137,6 +152,33 @@ class AppSettings {
   /// default; without places it does nothing.
   final bool placesEnabled;
 
+  /// Whether the home map shows the rain radar (DWD's composite, OPERA's
+  /// beyond it).
+  /// Off by default: it downloads a radar picture every 5 minutes while the
+  /// app is open.
+  final bool radarOverlay;
+
+  /// Whether the rain radar shows where it snows (stars, and snow's own
+  /// colour scale), from Open-Meteo's weather for the ~5 km grid cells where
+  /// the radar sees precipitation. On by default; only matters with
+  /// [radarOverlay] on.
+  final bool radarSnow;
+
+  /// Whether the home map shows a small arrow beside the location dot where
+  /// the wind blows (north up) with its speed, from Open-Meteo's weather for
+  /// the rider's area — the same request as the TEMP/WIND tiles. Off by
+  /// default.
+  final bool windArrow;
+
+  /// Whether every finished ride gets its weather — temperature, wind, rain —
+  /// from Open-Meteo, past rides too (`RideWeatherController`). Sends the
+  /// ride's places (~2 km grid) and times, so off by default.
+  final bool rideWeather;
+
+  /// The rider's weight with clothes and what they carry (kg), for the power
+  /// estimate (with the bike's own weight, `BikeSettings.weightKg`).
+  final double riderWeightKg;
+
   /// [continueRideWithinMinutes] as a duration, or null when off.
   Duration? get continueRideWindow => continueRideWithinMinutes > 0
       ? Duration(minutes: continueRideWithinMinutes)
@@ -164,6 +206,11 @@ class AppSettings {
     int? keepScreenOnMinutes,
     int? continueRideWithinMinutes,
     bool? placesEnabled,
+    bool? radarOverlay,
+    bool? radarSnow,
+    bool? windArrow,
+    bool? rideWeather,
+    double? riderWeightKg,
   }) =>
       AppSettings(
         units: units ?? this.units,
@@ -185,6 +232,11 @@ class AppSettings {
         continueRideWithinMinutes:
             continueRideWithinMinutes ?? this.continueRideWithinMinutes,
         placesEnabled: placesEnabled ?? this.placesEnabled,
+        radarOverlay: radarOverlay ?? this.radarOverlay,
+        radarSnow: radarSnow ?? this.radarSnow,
+        windArrow: windArrow ?? this.windArrow,
+        rideWeather: rideWeather ?? this.rideWeather,
+        riderWeightKg: riderWeightKg ?? this.riderWeightKg,
         legacyBikeSettings: legacyBikeSettings,
       );
 
@@ -202,6 +254,11 @@ class AppSettings {
         'keep_screen_on_min': keepScreenOnMinutes,
         'continue_ride_min': continueRideWithinMinutes,
         'places': placesEnabled,
+        'radar_overlay': radarOverlay,
+        'radar_snow': radarSnow,
+        'wind_arrow': windArrow,
+        'ride_weather': rideWeather,
+        'rider_weight_kg': riderWeightKg,
         ...?legacyBikeSettings?.toJson(),
       };
 
@@ -224,12 +281,21 @@ class AppSettings {
         keepScreenOnMinutes: _minutes(json['keep_screen_on_min']) ?? 0,
         continueRideWithinMinutes: _minutes(json['continue_ride_min']) ?? 30,
         placesEnabled: json['places'] as bool? ?? true,
+        radarOverlay: json['radar_overlay'] as bool? ?? false,
+        radarSnow: json['radar_snow'] as bool? ?? true,
+        windArrow: json['wind_arrow'] as bool? ?? false,
+        rideWeather: json['ride_weather'] as bool? ?? false,
+        riderWeightKg: _weight(json['rider_weight_kg']) ?? kDefaultRiderWeightKg,
         legacyBikeSettings: _legacyBikeKeys.any(json.containsKey)
             ? BikeSettings.fromJson(json)
             : null,
       );
 
   static int? _minutes(Object? v) => v is num && v >= 0 ? v.toInt() : null;
+  static double? _weight(Object? v) =>
+      v is num && v >= kMinRiderWeightKg && v <= kMaxRiderWeightKg
+          ? v.toDouble()
+          : null;
 
   /// The keys the per-bike settings were stored under while app-wide.
   static const _legacyBikeKeys = [
@@ -255,6 +321,11 @@ class AppSettings {
       other.keepScreenOnMinutes == keepScreenOnMinutes &&
       other.continueRideWithinMinutes == continueRideWithinMinutes &&
       other.placesEnabled == placesEnabled &&
+      other.radarOverlay == radarOverlay &&
+      other.radarSnow == radarSnow &&
+      other.windArrow == windArrow &&
+      other.rideWeather == rideWeather &&
+      other.riderWeightKg == riderWeightKg &&
       other.legacyBikeSettings == legacyBikeSettings;
 
   @override
@@ -272,5 +343,10 @@ class AppSettings {
       keepScreenOnMinutes,
       continueRideWithinMinutes,
       placesEnabled,
+      radarOverlay,
+      radarSnow,
+      windArrow,
+      rideWeather,
+      riderWeightKg,
       legacyBikeSettings);
 }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
 
@@ -108,6 +109,50 @@ class FollowRoute {
       ? _interpolate(
           distanceMeters, (i) => elevationProfile.points[i].elevationMeters)
       : null;
+
+  /// The route's gradient at [distanceMeters] along it, in percent (uphill
+  /// positive): the height change over the [windowMeters] centred there
+  /// (shorter at the route's ends), from the route's own heights. A planned
+  /// route's heights come from a terrain model — smooth, no GPS noise and no
+  /// lag — so 100 m is enough: on a 45 km Komoot route the shown percent
+  /// changed about 4 times a kilometre at 50, 100 or 200 m alike. Null
+  /// without heights.
+  double? gradeAt(double distanceMeters, {double windowMeters = 100}) {
+    if (!hasElevation) return null;
+    final pts = elevationProfile.points;
+    final from =
+        math.max(pts.first.distanceMeters, distanceMeters - windowMeters / 2);
+    final to =
+        math.min(pts.last.distanceMeters, distanceMeters + windowMeters / 2);
+    if (to - from < windowMeters / 4) return null;
+    return (elevationAt(to)! - elevationAt(from)!) / (to - from) * 100;
+  }
+
+  /// The gradient a rider meets at [distanceMeters] along the route, matched
+  /// to its segment [segmentIndex] (points[i] → points[i+1]) and riding
+  /// [headingDegrees] (compass; null = the route's way): [gradeAt], turned
+  /// round when riding against the route there — the route ridden backwards,
+  /// or the way back of an out-and-back matched to the way out (the nearest
+  /// segment can be either: same road, same heights, but it climbs the other
+  /// way).
+  double? gradeForRider(
+    double distanceMeters, {
+    required int segmentIndex,
+    double? headingDegrees,
+  }) {
+    final grade = gradeAt(distanceMeters);
+    if (grade == null ||
+        headingDegrees == null ||
+        segmentIndex < 0 ||
+        segmentIndex >= points.length - 1) {
+      return grade;
+    }
+    final a = points[segmentIndex], b = points[segmentIndex + 1];
+    final along =
+        bearingDegrees(a.latitude, a.longitude, b.latitude, b.longitude);
+    final turn = (headingDegrees - along) % 360; // 0 = the route's way
+    return turn > 90 && turn < 270 ? -grade : grade;
+  }
 
   /// [value] of the [elevationProfile] points, interpolated at [distance].
   double _interpolate(double distance, double Function(int i) value) {
