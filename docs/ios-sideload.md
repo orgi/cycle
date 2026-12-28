@@ -129,6 +129,17 @@ once the plain USB route works.
 
 ## Troubleshooting
 
+* **Signing in fails with 503, -20970 or -22406 although the password is right**
+  (Impactor 2.7.3, seen December 2026): Apple's login refuses what Impactor sends.
+  Build the patched signer once and log in with it, in a real terminal (the password is
+  visible while typing); `tool/install` uses it from then on:
+  ```bash
+  tool/plumesign/build.sh
+  tool/plumesign/run.sh account login -u <Apple ID>
+  ```
+  Don't retry a failing login over and over, that can lock the Apple ID.
+* **`tool/install` says "error 1100: Your session has expired"**: log in again with the
+  same `run.sh` command.
 * **No Developer Mode / *Entwicklermodus* entry after installing**: seen on the
   iPhone 12 mini with iOS 26.5. Reveal it over USB from Linux, then force-quit
   and reopen Settings:

@@ -1,0 +1,284 @@
+--- a/3rdparty/omnisette/src/adi_proxy.rs
++++ b/3rdparty/omnisette/src/adi_proxy.rs
+@@ -123,7 +123,7 @@
+ 
+ pub const AKD_USER_AGENT: &str = "akd/1.0 CFNetwork/808.1.4";
+ pub const LOOKUP_CLIENT_INFO: &str =
+-    "<MacBookPro13,2> <macOS;13.1;22C65> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
++    "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
+ pub const DS_ID: i64 = -2;
+ pub const IDENTIFIER_LENGTH: usize = 16;
+ pub type Identifier = [u8; IDENTIFIER_LENGTH];
+--- a/3rdparty/omnisette/src/lib.rs
++++ b/3rdparty/omnisette/src/lib.rs
+@@ -57,7 +57,7 @@
+ 
+ pub const DEFAULT_ANISETTE_URL: &str = "https://ani.f1sh.me/";
+ 
+-pub const DEFAULT_ANISETTE_URL_V3: &str = "https://mac-ani.jkcoxson.com";
++pub const DEFAULT_ANISETTE_URL_V3: &str = "https://ani.iloader.app";
+ 
+ #[derive(Clone, Debug)]
+ pub struct AnisetteConfiguration {
+@@ -79,7 +79,7 @@
+             anisette_url: DEFAULT_ANISETTE_URL.to_string(),
+             anisette_url_v3: DEFAULT_ANISETTE_URL_V3.to_string(),
+             configuration_path: PathBuf::new(),
+-            macos_serial: "0".to_string(),
++            macos_serial: "C02000000000".to_string(),
+         }
+     }
+ 
+--- a/3rdparty/omnisette/src/remote_anisette_v3.rs
++++ b/3rdparty/omnisette/src/remote_anisette_v3.rs
+@@ -186,14 +186,12 @@
+ 
+ impl AnisetteClient {
+     pub async fn new(url: String) -> Result<AnisetteClient, AnisetteError> {
+-        let path = format!("{}/v3/client_info", url);
+-        let http_client = make_reqwest()?;
+-        let client_info = http_client
+-            .get(path)
+-            .send()
+-            .await?
+-            .json::<AnisetteClientInfo>()
+-            .await?;
++        // Apple refuses the identities the servers hand out (503, -20970, -29004), so
++        // always present one coherent Mac, like isideload does.
++        let client_info = AnisetteClientInfo {
++            client_info: LOOKUP_CLIENT_INFO.to_string(),
++            user_agent: "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0".to_string(),
++        };
+         Ok(AnisetteClient { client_info, url })
+     }
+ 
+@@ -209,6 +207,12 @@
+             .header("X-Mme-Client-Info", client_info)
+             .header("User-Agent", &self.client_info.user_agent)
+             .header("Content-Type", "text/x-xml-plist")
++            .header("Accept", "text/x-xml-plist")
++            .header("X-Apple-Client-App-Name", "Xcode")
++            .header("X-Apple-I-Client-Bundle-Id", "com.apple.dt.Xcode")
++            .header("X-Xcode-Version", "27.0 (27A5218g)")
++            .header("X-Apple-App-Info", "com.apple.gs.xcode.auth")
++            .header("X-Apple-I-SRL-NO", "C02000000000")
+             .header("X-Apple-I-MD-LU", encode_hex(&state.md_lu()))
+             .header("X-Mme-Device-Id", state.device_id())
+             .header("X-Apple-I-Client-Time", dt.format("%+").to_string())
+@@ -495,7 +499,7 @@
+ 
+         fs::create_dir_all(&self.configuration_path)?;
+ 
+-        let config_path = self.configuration_path.join("state.plist");
++        let config_path = self.configuration_path.join("state_mac27.plist");
+         if self.state.is_none() {
+             self.state = Some(if let Ok(text) = plist::from_file(&config_path) {
+                 text
+--- a/crates/plume_core/src/auth/account/login.rs
++++ b/crates/plume_core/src/auth/account/login.rs
+@@ -1,6 +1,5 @@
+ use omnisette::AnisetteConfiguration;
+ use plist::{Dictionary, Value};
+-use reqwest::header::{HeaderMap, HeaderValue};
+ use sha2::{Digest, Sha256};
+ use srp::groups::G2048;
+ 
+@@ -154,20 +153,7 @@
+ 
+         let anisette = self.get_anisette().await;
+ 
+-        let mut gsa_headers = HeaderMap::new();
+-        gsa_headers.insert(
+-            "Content-Type",
+-            HeaderValue::from_str("text/x-xml-plist").unwrap(),
+-        );
+-        gsa_headers.insert("Accept", HeaderValue::from_str("*/*").unwrap());
+-        gsa_headers.insert(
+-            "User-Agent",
+-            HeaderValue::from_str("akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0").unwrap(),
+-        );
+-        gsa_headers.insert(
+-            "X-MMe-Client-Info",
+-            HeaderValue::from_str(&anisette.get_header("x-mme-client-info")?).unwrap(),
+-        );
++        let gsa_headers = anisette.gsa_headers()?;
+ 
+         let header = RequestHeader {
+             version: "1.0.1".to_string(),
+@@ -199,12 +185,22 @@
+         let res = parse_response(res).await?;
+         check_error(&res)?;
+ 
++        log::info!("Apple accepted this computer's identity (step 1 of 2); now checking the password.");
++
+         let salt = res.get("s").unwrap().as_data().unwrap();
+         let b_pub = res.get("B").unwrap().as_data().unwrap();
+         let iters = res.get("i").unwrap().as_signed_integer().unwrap();
+         let c = res.get("c").unwrap().as_string().unwrap();
+ 
+-        let hashed_password = Sha256::digest(password.as_bytes());
++        // Apple picks one of the offered protocols; s2k_fo derives from the hex digest.
++        let protocol = res.get("sp").and_then(|v| v.as_string()).unwrap_or("s2k").to_string();
++        log::info!("Password protocol chosen by Apple: {protocol}");
++        let digest = Sha256::digest(password.as_bytes());
++        let hashed_password: Vec<u8> = if protocol == "s2k_fo" {
++            digest.iter().map(|b| format!("{b:02x}")).collect::<String>().into_bytes()
++        } else {
++            digest.to_vec()
++        };
+ 
+         let mut password_buf = [0u8; 32];
+         pbkdf2::pbkdf2::<hmac::Hmac<Sha256>>(
+@@ -234,8 +230,6 @@
+         let mut buffer = Vec::new();
+         plist::to_writer_xml(&mut buffer, &challenge_packet)?;
+ 
+-        gsa_headers.insert("Connection", HeaderValue::from_static("close"));
+-
+         let res = self
+             .client
+             .post(GSA_ENDPOINT)
+--- a/crates/plume_core/src/auth/account/token.rs
++++ b/crates/plume_core/src/auth/account/token.rs
+@@ -4,7 +4,6 @@
+ use aes_gcm::{AeadInOut, Nonce};
+ use hmac::digest::KeyInit;
+ use hmac::{Hmac, Mac};
+-use reqwest::header::{HeaderMap, HeaderValue};
+ 
+ use crate::Error;
+ use sha2::Sha256;
+@@ -27,20 +26,7 @@
+ 
+         let checksum = Self::create_checksum(&sk.to_vec(), dsid, app_name);
+ 
+-        let mut gsa_headers = HeaderMap::new();
+-        gsa_headers.insert(
+-            "Content-Type",
+-            HeaderValue::from_str("text/x-xml-plist").unwrap(),
+-        );
+-        gsa_headers.insert("Accept", HeaderValue::from_str("*/*").unwrap());
+-        gsa_headers.insert(
+-            "User-Agent",
+-            HeaderValue::from_str("akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0").unwrap(),
+-        );
+-        gsa_headers.insert(
+-            "X-MMe-Client-Info",
+-            HeaderValue::from_str(&valid_anisette.get_header("x-mme-client-info")?).unwrap(),
+-        );
++        let gsa_headers = valid_anisette.gsa_headers()?;
+ 
+         let header = RequestHeader {
+             version: "1.0.1".to_string(),
+--- a/crates/plume_core/src/auth/account/two_factor_auth.rs
++++ b/crates/plume_core/src/auth/account/two_factor_auth.rs
+@@ -151,7 +151,13 @@
+             headers.insert("Content-Type", HeaderValue::from_static("application/json"));
+             headers.insert("Accept", HeaderValue::from_static("application/json"));
+         }
+-        headers.insert("User-Agent", HeaderValue::from_static("Xcode"));
++        headers.insert(
++            "User-Agent",
++            HeaderValue::from_static(crate::auth::anisette_data::AKD_USER_AGENT),
++        );
++        if let Some(rinfo) = valid_anisette.base_headers.get("X-Apple-I-MD-RINFO") {
++            headers.insert("X-Apple-I-MD-RINFO", HeaderValue::from_str(rinfo).unwrap());
++        }
+         headers.insert("Accept-Language", HeaderValue::from_static("en-us"));
+         headers.append(
+             "X-Apple-Identity-Token",
+--- a/crates/plume_core/src/auth/anisette_data.rs
++++ b/crates/plume_core/src/auth/anisette_data.rs
+@@ -3,8 +3,12 @@
+ 
+ use omnisette::{AnisetteConfiguration, AnisetteHeaders};
+ 
++use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
++
+ use crate::Error;
+ 
++pub const AKD_USER_AGENT: &str = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0";
++
+ #[derive(Debug, Clone)]
+ pub struct AnisetteData {
+     pub base_headers: HashMap<String, String>,
+@@ -50,6 +54,16 @@
+ 
+         let mut headers = self.base_headers.clone();
+         let old_client_info = headers.remove("X-Mme-Client-Info");
++        // Not part of what the current Mac identity sends (RINFO: -29004); 2FA adds RINFO.
++        for name in [
++            "X-Apple-I-MD-RINFO",
++            "X-Apple-I-MD-LU",
++            "X-Apple-I-Client-Time",
++            "X-Apple-I-TimeZone",
++            "X-Apple-Locale",
++        ] {
++            headers.remove(name);
++        }
+ 
+         if client_info {
+             let client_info = match old_client_info {
+@@ -73,13 +87,20 @@
+                 "X-Apple-App-Info".to_owned(),
+                 "com.apple.gs.xcode.auth".to_owned(),
+             );
+-            headers.insert("X-Xcode-Version".to_owned(), "11.2 (11B41)".to_owned());
++            headers.insert("X-Xcode-Version".to_owned(), "27.0 (27A5218g)".to_owned());
++            headers.insert("X-Apple-Client-App-Name".to_owned(), "Xcode".to_owned());
++            headers.insert(
++                "X-Apple-I-Client-Bundle-Id".to_owned(),
++                "com.apple.dt.Xcode".to_owned(),
++            );
+         }
+ 
+         if cpd {
++            headers.remove("X-Apple-I-SRL-NO");
++            headers.insert("capp".to_owned(), "Xcode".to_owned());
+             headers.insert("bootstrap".to_owned(), "true".to_owned());
+             headers.insert("icscrec".to_owned(), "true".to_owned());
+-            headers.insert("loc".to_owned(), "en_GB".to_owned());
++            headers.insert("loc".to_owned(), "en_US".to_owned());
+             headers.insert("pbe".to_owned(), "false".to_owned());
+             headers.insert("prkgen".to_owned(), "true".to_owned());
+             headers.insert("svct".to_owned(), "iCloud".to_owned());
+@@ -88,6 +109,25 @@
+         headers
+     }
+ 
++    /// Headers for requests to GsService2 (the one-time data goes into `cpd`).
++    pub fn gsa_headers(&self) -> Result<HeaderMap, Error> {
++        let mut headers = HeaderMap::new();
++        headers.insert("Content-Type", HeaderValue::from_static("text/x-xml-plist"));
++        headers.insert("Accept", HeaderValue::from_static("text/x-xml-plist"));
++        headers.insert("User-Agent", HeaderValue::from_static(AKD_USER_AGENT));
++        for (key, value) in self.generate_headers(false, true, true) {
++            if ["X-Apple-I-MD", "X-Apple-I-MD-M", "X-Mme-Device-Id"].contains(&key.as_str()) {
++                continue;
++            }
++            headers.insert(
++                HeaderName::from_bytes(key.as_bytes()).unwrap(),
++                HeaderValue::from_str(&value).unwrap(),
++            );
++        }
++        headers.insert("Connection", HeaderValue::from_static("close"));
++        Ok(headers)
++    }
++
+     pub fn to_plist(&self, cpd: bool, client_info: bool, app_info: bool) -> plist::Dictionary {
+         let mut plist = plist::Dictionary::new();
+         for (key, value) in self.generate_headers(cpd, client_info, app_info).iter() {
+--- a/crates/plume_core/src/developer/session.rs
++++ b/crates/plume_core/src/developer/session.rs
+@@ -182,7 +182,10 @@
+     // TODO: this can be deduplicated as well, for reuse in `fn build_2fa_headers`
+     async fn insert_identity_headers(&self, headers: &mut HeaderMap) {
+         headers.insert("Accept-Language", HeaderValue::from_static("en-us"));
+-        headers.insert("User-Agent", HeaderValue::from_static("Xcode"));
++        headers.insert(
++            "User-Agent",
++            HeaderValue::from_static(crate::auth::anisette_data::AKD_USER_AGENT),
++        );
+         headers.insert(
+             "X-Apple-I-Identity-Id",
+             HeaderValue::from_str(&self.adsid).unwrap(),

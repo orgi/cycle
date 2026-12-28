@@ -585,6 +585,12 @@ This machine has no local Flutter/Android SDK; the toolchain runs in a container
   `dev.khcrysalis.PlumeImpactor`); full steps in `docs/ios-sideload.md`. Free signing expires
   after **7 days**: re-install the same `.ipa` over the top (data is kept, the same rule as
   `adb install -r`) and never tell the user to delete the app. Test iPhone: **iPhone 12 mini**.
+  **Apple's login needs a patched signer** (since 2026-12, stock Impactor 2.7.3 gets 503 /
+  -20970 / -22406 even with the right password): `tool/plumesign/build.sh` builds it into
+  `.cache/plumesign-patched/` (why and what: its header), `tool/plumesign/run.sh account login
+  -u <Apple ID>` logs in (the user, in a real terminal), and `tool/install` signs with it when
+  it's there — the login only works with the copy that made it. A made-up account only tests
+  the first login step. Drop it once a newer Impactor logs in by itself.
   The `test` job (analyze + tests) gates the `ios`/`android` jobs, so a lint failure silently
   means no iOS build; `third_party/**` is excluded from analysis for that reason.
   **CI's Flutter is pinned** (`flutter-version` in all three jobs, **3.50.2** since 0.17.2;
