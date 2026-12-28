@@ -2190,7 +2190,12 @@ or needs its own exception — list it in `NOTICE.md`'s third-party table.
     (`combineOffsets`, never surer than 0.2 %); after each ride
     (`MountCalibrationsController.learn`, from the recording listener) it's kept — unless
     the bike was recalibrated meanwhile (`at` differs).
-  * **Order: motion → route → GPS** for GRADE (RIDE profile) and POWER
+  * **GRADE tile** (0.35.0, `HomeTile.grade`, id `grade`; the rider couldn't find the
+    gradient — the profiles are only offered by "+ row"): the value and its source small on
+    the label line ("phone" / "route" / "GPS"), "—" when unknown; a tap opens the mount's
+    set-up. `_watchGrade` in `home_overlay.dart` is the one place that picks the gradient
+    shown, for the tile and the RIDE profile.
+  * **Order: motion → route → GPS** for GRADE (tile and RIDE profile) and POWER
     (`PowerInputs.gradeSource`, the sheet names it). With motion, POWER's speeding up is
     F − g·sin(slope) at once (`PowerInputs.forwardMps2`), and POWER also recomputes on each
     motion second (before a ride at a steady speed the metrics don't change).

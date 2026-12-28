@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/metrics/elevation.dart';
+import '../../../core/metrics/power_estimate.dart' show GradeSource;
 import '../../../core/models/home_layout.dart';
 import '../../../core/sensors/gatt.dart';
 import '../../../core/sensors/sensor_service.dart';
@@ -497,6 +498,7 @@ IconData _icon(HomeTile t) => switch (t) {
       HomeTile.avgMaxSpeed => Icons.query_stats,
       HomeTile.elevation => Icons.terrain,
       HomeTile.climb => Icons.north_east,
+      HomeTile.grade => Icons.signal_cellular_4_bar,
       HomeTile.heartRate => Icons.favorite_border,
       HomeTile.cadence => Icons.autorenew,
       HomeTile.power => Icons.bolt,
@@ -509,6 +511,20 @@ IconData _icon(HomeTile t) => switch (t) {
       HomeTile.routeProfile => Icons.landscape_outlined,
       HomeTile.routeWeather => Icons.cloud_outlined,
     };
+
+/// The gradient the home screen shows, in whole percent, and where it comes
+/// from: the phone's motion sensors' in a calibrated mount, else on a
+/// followed route with heights the route's (no GPS noise, no lag), else the
+/// GPS's. One place, so the GRADE tile and the RIDE profile always agree.
+(int?, GradeSource?) _watchGrade(WidgetRef ref) {
+  final motion = ref
+      .watch(motionTrackingProvider.select((r) => r?.shownGradePercent));
+  final route = ref.watch(routeGradeProvider);
+  final gps = ref.watch(rideMetricsProvider.select((m) => m.gradePercent));
+  if (motion != null) return (motion, GradeSource.motion);
+  if (route != null) return (route, GradeSource.route);
+  return (gps, gps == null ? null : GradeSource.gps);
+}
 
 /// What one home-screen tile shows, live. Each watches only what it needs.
 class HomeTileView extends ConsumerWidget {
@@ -614,6 +630,18 @@ class HomeTileView extends ConsumerWidget {
       case HomeTile.climb:
         final m = ref.watch(rideMetricsProvider.select((m) => m.climbMeters));
         return stat(elevation(m), units.elevationLabel);
+      case HomeTile.grade:
+        // Where it comes from small on the label line: the phone's is right
+        // at once, the GPS's lags and needs a ride.
+        final (grade, source) = _watchGrade(ref);
+        return stat(grade == null ? '—' : '$grade', grade == null ? '' : '%',
+            key: const Key('gradeTile'),
+            detail: switch (source) {
+              GradeSource.motion => 'phone',
+              GradeSource.route => 'route',
+              GradeSource.gps => 'GPS',
+              null => null,
+            });
       case HomeTile.heartRate:
         final v = sensorValue((s) => s.heartRate);
         return stat(v?.toString() ?? '—', 'bpm');
@@ -741,23 +769,12 @@ class HomeTileView extends ConsumerWidget {
         );
       case HomeTile.rideProfile:
         // The ride's profile in its speed colours, with the height here, the
-        // climb so far and the gradient on top: ELEV, CLIMB and a gradient in
-        // one tile. The height shows before a ride too. The gradient: the
-        // phone's motion sensors' in a calibrated mount, else on a followed
-        // route with heights the route's (no GPS noise, no lag), else the
-        // GPS's.
-        final motionGrade = ref.watch(
-            motionTrackingProvider.select((r) => r?.shownGradePercent));
-        final routeGrade = ref.watch(routeGradeProvider);
-        final (profile, climb, height, gpsGrade) = ref.watch(rideMetricsProvider
-            .select((m) => (
-                  m.elevationProfile,
-                  m.climbMeters,
-                  m.elevationMeters,
-                  m.gradePercent,
-                )));
+        // climb so far and the gradient on top: ELEV, CLIMB and GRADE in one
+        // tile. The height shows before a ride too.
+        final (grade, _) = _watchGrade(ref);
+        final (profile, climb, height) = ref.watch(rideMetricsProvider.select(
+            (m) => (m.elevationProfile, m.climbMeters, m.elevationMeters)));
         final unit = units.elevationLabel;
-        final grade = motionGrade ?? routeGrade ?? gpsGrade;
         return _gestures(ElevationProfileStrip(
           label: tile.label,
           profile: profile,

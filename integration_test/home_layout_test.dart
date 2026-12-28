@@ -93,6 +93,12 @@ void main() {
     await toBin(tile('top', 0, 0));
     expect(find.text('SPEED'), findsNothing);
 
+    // GRADE beside TIME, with the row's "+".
+    await tester.tap(find.byKey(const Key('homeRowAdd_top_0')));
+    await tester.pumpAndSettle();
+    await choose(tester, 'homeTileOption_grade');
+    expect(find.byKey(const Key('gradeTile')), findsOneWidget);
+
     // A row with the ride's profile below DIST/AVG/CLIMB.
     await tester.tap(find.byKey(const Key('homeNewRow_bottom_2')));
     await tester.pumpAndSettle();
@@ -103,10 +109,10 @@ void main() {
     expect(find.text('Radl'), findsOneWidget); // the normal app bar again
     expect(find.text('Starts with the ride'), findsOneWidget);
     expect(find.text('MAX'), findsNothing);
-    expect(find.text('GRADE'), findsOneWidget); // in the profile's header
+    expect(find.text('GRADE'), findsNWidgets(2)); // the tile, the profile's
     final saved = (await bikes.load()).profiles.single.settings!.homeLayout;
     expect(saved.top, [
-      [HomeTile.time]
+      [HomeTile.time, HomeTile.grade]
     ]);
     expect(saved.bottom.skip(1), [
       [HomeTile.distance, HomeTile.avgMaxSpeed, HomeTile.climb],
@@ -118,6 +124,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('rideState_recording')), findsOneWidget);
     String header(String key) => tester.widget<Text>(find.byKey(Key(key))).data!;
+    Finder inGrade(String text) => find.descendant(
+        of: find.byKey(const Key('gradeTile')), matching: find.text(text));
+    expect(inGrade('—'), findsOneWidget); // no 90 m ridden yet
     final t0 = DateTime.now().toUtc();
     for (var s = 0; s < 100; s++) {
       location.emit(GeoSample(
@@ -132,6 +141,8 @@ void main() {
       if (s == 59) {
         await tester.pumpAndSettle();
         expect(header('rideProfileGrade'), '20');
+        expect(inGrade('20'), findsOneWidget);
+        expect(inGrade('GPS'), findsOneWidget);
       }
     }
     await tester.pumpAndSettle();
@@ -140,6 +151,7 @@ void main() {
     expect(header('rideProfileClimb'), '60');
     expect(header('rideProfileElev'), '160');
     expect(header('rideProfileGrade'), '0'); // 200 m flat since
+    expect(inGrade('0'), findsOneWidget);
     expect(find.text('Starts with the ride'), findsNothing);
     // The profile in the ride's speed colour (18 km/h all the way).
     final chart = tester

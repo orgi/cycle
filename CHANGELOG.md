@@ -8,6 +8,15 @@ Pre-1.0 (0.x) means the app is under active development and things may still cha
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-28
+
+### Added
+- GRADE tile: the gradient on its own small tile, beside SPEED or POWER, instead of only
+  in the header of the elevation profiles. It shows the same value as the RIDE profile and
+  says where it comes from: "phone" (the motion sensors, once the phone's mount is set up
+  for the bike), "route" (a followed route's heights) or "GPS". A tap opens the mount's
+  set-up. Add it like any tile: long-press a tile, then "+".
+
 ## [0.34.0] - 2026-12-18
 
 ### Added
@@ -1188,7 +1197,8 @@ always-on dark dashboard, offline maps, BLE sensors, ride recording and uploads.
 - Large region maps (multi-GB) download and render without running out of memory
   or freezing.
 
-[Unreleased]: https://github.com/orgi/cycle/compare/v0.34.0...HEAD
+[Unreleased]: https://github.com/orgi/cycle/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/orgi/cycle/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/orgi/cycle/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/orgi/cycle/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/orgi/cycle/compare/v0.31.0...v0.32.0

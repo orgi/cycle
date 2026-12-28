@@ -74,7 +74,7 @@ void main() {
               ],
               bottom: [
                 [HomeTile.rideProfile],
-                [HomeTile.distance, HomeTile.estPower],
+                [HomeTile.distance, HomeTile.estPower, HomeTile.grade],
               ],
             ),
           ),
@@ -218,6 +218,10 @@ void main() {
 
       String grade() =>
           tester.widget<Text>(find.byKey(const Key('rideProfileGrade'))).data!;
+      Finder inGrade(String text) => find.descendant(
+        of: find.byKey(const Key('gradeTile')),
+        matching: find.text(text),
+      );
       final power = find.byKey(const Key('estPowerTile'));
       double shownPower() => double.parse(
         tester
@@ -233,6 +237,8 @@ void main() {
       await tester.pumpAndSettle();
       await ride(30, grade: 6);
       expect(grade(), '6');
+      expect(inGrade('6'), findsOneWidget);
+      expect(inGrade('phone'), findsOneWidget);
       final want = powerParts(
         speedMps: 7,
         massKg: 75 + 9,
@@ -263,6 +269,7 @@ void main() {
         holding: SimPhone(tiltDegrees: 10, rollDegrees: 60),
       );
       expect(grade(), '—');
+      expect(inGrade('—'), findsOneWidget);
       // Back in: the phone's gradient again after a few seconds.
       await ride(12, grade: 6);
       expect(grade(), '6');
@@ -278,6 +285,13 @@ void main() {
         forces.reduce((a, b) => a + b) / forces.length,
         closeTo(9.80665 * math.sin(math.atan(0.06)), 0.05),
       );
+
+      // A tap on GRADE opens the mount's set-up.
+      await tester.tap(find.byKey(const Key('gradeTile')));
+      await tester.pumpAndSettle();
+      expect(find.byType(MountCalibrationScreen), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
 
       // Its power card: from the motion sensors.
       await tester.tap(find.byKey(const Key('openTracksButton')));

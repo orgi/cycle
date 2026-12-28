@@ -1129,6 +1129,93 @@ void main() {
     });
   });
 
+  group('GRADE tile', () {
+    final gradeLayout = HomeLayout.standard
+        .replace(const TilePos(bottom, 1, 2), HomeTile.grade);
+    final ride = metrics.copyWith(gradePercent: -3);
+    const phone = MotionReading(
+        gradePercent: 5.2,
+        shownGradePercent: 5,
+        forwardMps2: 0.5,
+        offset: 0,
+        offsetSigma: 0.01);
+    Finder inTile(String text) => find.descendant(
+        of: find.byKey(const Key('gradeTile')), matching: find.text(text));
+
+    testWidgets('the phone\'s first, then the followed route\'s, then the '
+        'GPS\'s, and it says which', (tester) async {
+      await pump(tester, layout: gradeLayout, ride: ride, overrides: [
+        motionTrackingProvider.overrideWith(() => _Motion(phone)),
+        routeGradeProvider.overrideWith((ref) => 7),
+      ]);
+      expect(inTile('GRADE'), findsOneWidget);
+      expect(inTile('5'), findsOneWidget);
+      expect(inTile('%'), findsOneWidget);
+      expect(inTile('phone'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await pump(tester, layout: gradeLayout, ride: ride, overrides: [
+        motionTrackingProvider.overrideWith(() => _Motion(null)),
+        routeGradeProvider.overrideWith((ref) => 7),
+      ]);
+      expect(inTile('7'), findsOneWidget);
+      expect(inTile('route'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await pump(tester, layout: gradeLayout, ride: ride, overrides: [
+        motionTrackingProvider.overrideWith(() => _Motion(null)),
+      ]);
+      expect(inTile('-3'), findsOneWidget);
+      expect(inTile('GPS'), findsOneWidget);
+    });
+
+    testWidgets('a flat road is 0 %, not a dash; nothing known is a dash; a '
+        'tap is for the phone\'s mount', (tester) async {
+      final tapped = <HomeTile>[];
+      await pump(tester,
+          layout: gradeLayout, ride: metrics.copyWith(gradePercent: 0));
+      expect(inTile('0'), findsOneWidget);
+      expect(inTile('GPS'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await pump(tester,
+          layout: gradeLayout, onTileTap: (t) => () => tapped.add(t));
+      expect(inTile('—'), findsOneWidget);
+      expect(inTile('%'), findsNothing);
+      expect(inTile('GPS'), findsNothing);
+      await tester.tap(find.byKey(const Key('gradeTile')));
+      expect(tapped, [HomeTile.grade]);
+    });
+
+    testWidgets('fits a third of a narrow phone and keeps the row\'s height',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pump(tester,
+          layout: gradeLayout,
+          ride: metrics.copyWith(gradePercent: -18),
+          overrides: [
+            motionTrackingProvider.overrideWith(() => _Motion(phone)),
+          ]);
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(tileAt(bottom, 1, 2)),
+          tester.getSize(tileAt(bottom, 1, 0)));
+    });
+
+    testWidgets('offered by a row\'s "+", where the profiles aren\'t',
+        (tester) async {
+      await pump(tester);
+      await tester.longPress(tileAt(top, 0, 0));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('homeRowAdd_top_0')));
+      await tester.pumpAndSettle();
+      expect(
+          find.byKey(const Key('homeTileOption_ride_profile')), findsNothing);
+      await choose(tester, 'homeTileOption_grade');
+      expect((await savedLayout()).top, [
+        [HomeTile.speed, HomeTile.time, HomeTile.grade]
+      ]);
+    });
+  });
+
   group('POWER tile (estimated)', () {
     final powerLayout = HomeLayout.standard
         .replace(const TilePos(bottom, 1, 2), HomeTile.estPower);

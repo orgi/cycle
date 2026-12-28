@@ -866,6 +866,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
                     final bike = ref.read(bikeProfilesProvider).activeId;
                     if (bike != null) context.push('/bike-profiles/$bike/chains');
                   },
+                // The phone's mount: set it up for the best gradient.
+                HomeTile.grade => () {
+                    final bike = ref.read(bikeProfilesProvider).activeId;
+                    if (bike != null) context.push('/bike-profiles/$bike/mount');
+                  },
                 // The temperature's time, source and licence.
                 HomeTile.temperature ||
                 HomeTile.wind ||

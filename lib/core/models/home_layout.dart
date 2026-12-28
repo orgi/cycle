@@ -12,6 +12,11 @@ enum HomeTile {
           'moving speed, and the fastest of the ride'),
   elevation('elev', 'ELEV', 'Elevation', 'Current height above sea level'),
   climb('climb', 'CLIMB', 'Climb', 'How far up this ride has gone'),
+  grade('grade', 'GRADE', 'Gradient',
+      'How steep the road is here, and where that comes from: the phone\'s '
+          'motion sensors once its mount is set up for the bike (tap to do '
+          'that), else on a followed route with heights the route, else the '
+          'GPS over the last 150 m of the ride'),
   heartRate('hr', 'HR', 'Heart rate', 'From a heart-rate sensor'),
   cadence('cad', 'CAD', 'Cadence', 'From a cadence sensor'),
   power('pwr', 'PWR', 'Power', 'From a power meter'),

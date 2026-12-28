@@ -214,6 +214,15 @@ void main() {
       ]);
     });
 
+    test('GRADE sits beside other tiles and comes back from the settings', () {
+      expect(HomeTile.grade.wide, isFalse);
+      final l = std.addToRow(top, 0, HomeTile.grade);
+      expect(l.top, [
+        [speed, time, HomeTile.grade]
+      ]);
+      expect(HomeLayout.fromJson(l.toJson()), l);
+    });
+
     test('unknown tiles are left out, overfull rows cut, wide tiles alone', () {
       final l = HomeLayout.fromJson(const {
         'top': [
